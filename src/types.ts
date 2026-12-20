@@ -392,7 +392,20 @@ export type WebhookEventType =
   | "email.opened"
   | "email.clicked"
   | "email.failed"
-  | "email.received";
+  | "email.received"
+  | InboxWebhookEventType;
+
+/** What happens in your inboxes (https://postilon.com/docs/webhooks#inbox-events). */
+export type InboxWebhookEventType =
+  | "inbox.created"
+  | "inbox.updated"
+  | "inbox.deleted"
+  | "inbox.thread.created"
+  | "inbox.email.received"
+  | "inbox.email.sent"
+  | "inbox.thread.folder.updated"
+  | "inbox.thread.read.updated"
+  | "inbox.thread.labels.updated";
 
 export interface Webhook {
   id: string;
@@ -401,7 +414,8 @@ export interface Webhook {
   description: string;
   /** `whsec_…`: the key for `verifySignature`. */
   signing_secret: string;
-  subscribed_events: WebhookEventType[];
+  /** `"*"` gets every type, including those added later. */
+  subscribed_events: Array<WebhookEventType | "*">;
   is_active: boolean;
   created_at: string;
 }
@@ -410,14 +424,14 @@ export interface CreateWebhookParams {
   /** HTTPS and reachable from the internet. */
   url: string;
   description?: string;
-  /** Leave out to receive every event. */
-  subscribed_events?: WebhookEventType[];
+  /** Leave out to receive every type there is now; `["*"]` also gets those added later. */
+  subscribed_events?: Array<WebhookEventType | "*">;
 }
 
 export interface UpdateWebhookParams {
   url?: string;
   description?: string;
-  subscribed_events?: WebhookEventType[];
+  subscribed_events?: Array<WebhookEventType | "*">;
   is_active?: boolean;
 }
 
@@ -443,11 +457,20 @@ export interface ListWebhookDeliveriesParams extends ListParams {
 }
 
 /** The JSON body Postilon posts to a webhook endpoint. Narrow on `type`. */
-export type WebhookEvent = EmailWebhookEvent | InboundWebhookEvent | TestWebhookEvent;
+export type WebhookEvent =
+  | EmailWebhookEvent
+  | InboundWebhookEvent
+  | InboxWebhookEvent
+  | InboxDeletedWebhookEvent
+  | InboxEmailWebhookEvent
+  | InboxThreadFolderWebhookEvent
+  | InboxThreadReadWebhookEvent
+  | InboxThreadLabelsWebhookEvent
+  | TestWebhookEvent;
 
 export interface EmailWebhookEvent {
   id: string;
-  type: Exclude<WebhookEventType, "email.received">;
+  type: Exclude<WebhookEventType, "email.received" | InboxWebhookEventType>;
   created_at: string;
   workspace_id: string;
   data: {
@@ -490,6 +513,77 @@ export interface InboundWebhookEvent {
     spam: boolean;
     received_at: string;
   };
+}
+
+/** Every inbox event's `data` has these. */
+export interface InboxEventData {
+  /** `system` for mail received and sent. */
+  source: "api" | "dashboard" | "system";
+  inbox_id: string;
+}
+
+/** A thread event's `data`: the thread as `inboxes.getThread` returns it right after the change. */
+export interface InboxThreadEventData extends InboxEventData {
+  thread_id: string;
+  thread: InboxThread;
+}
+
+/** A thread's message as an inbox event carries it, without `html` and `text`: read them with `inboxes.getThreadEmail`. */
+export type InboxEventEmail = Omit<InboxMessage, "thread_id" | "html" | "text" | "status" | "content_purged_at">;
+
+/** `inbox.created`, or `inbox.updated` when its `name` or `from_name` changed. */
+export interface InboxWebhookEvent {
+  id: string;
+  type: "inbox.created" | "inbox.updated";
+  created_at: string;
+  workspace_id: string;
+  data: InboxEventData & { inbox: Inbox };
+}
+
+export interface InboxDeletedWebhookEvent {
+  id: string;
+  type: "inbox.deleted";
+  created_at: string;
+  workspace_id: string;
+  data: InboxEventData;
+}
+
+/**
+ * A message added to a thread: `inbox.email.received` or `inbox.email.sent`, after
+ * `inbox.thread.created` (same `data`) when it started the thread.
+ */
+export interface InboxEmailWebhookEvent {
+  id: string;
+  type: "inbox.thread.created" | "inbox.email.received" | "inbox.email.sent";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & { email_id: string; email: InboxEventEmail };
+}
+
+export interface InboxThreadFolderWebhookEvent {
+  id: string;
+  type: "inbox.thread.folder.updated";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & { from: InboxFolder; to: InboxFolder };
+}
+
+/** Postilon's own: Resend has no such event. */
+export interface InboxThreadReadWebhookEvent {
+  id: string;
+  type: "inbox.thread.read.updated";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & { read: boolean };
+}
+
+/** One per request that added or took off labels. */
+export interface InboxThreadLabelsWebhookEvent {
+  id: string;
+  type: "inbox.thread.labels.updated";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & { added: InboxLabel[]; removed: InboxLabel[] };
 }
 
 /** Sent by `webhooks.test` and the dashboard's test button. */
@@ -1018,7 +1112,24 @@ export type AutomationStep =
    * Without `branches`, the run goes on when the condition matches and ends when it does not.
    * With `branches`, it goes on in `condition_met` or `condition_not_met`; such a condition is the last step of its list.
    */
-  | { key: string; type: "condition"; config: AutomationCondition; branches?: AutomationStepBranches };
+  | { key: string; type: "condition"; config: AutomationCondition; branches?: AutomationStepBranches }
+  /** Adds the contact to the segment; nothing happens when it is in it already. */
+  | { key: string; type: "add_to_segment"; config: AddToSegmentStepConfig }
+  /** Changes the contact as `contacts.update` does. */
+  | { key: string; type: "contact_update"; config: ContactUpdateStepConfig };
+
+export interface AddToSegmentStepConfig {
+  segment_id: string;
+}
+
+/** At least one field to activate. Each property must be defined, with a value of its type. */
+export interface ContactUpdateStepConfig {
+  first_name?: string;
+  last_name?: string;
+  unsubscribed?: boolean;
+  /** Merged into the contact's properties; `null` removes one. */
+  properties?: Record<string, PropertyValue | null>;
+}
 
 /** A condition's two branches, each its own list of steps (nested at most 5 deep); an empty one ends the run. */
 export interface AutomationStepBranches {
@@ -1084,11 +1195,21 @@ export interface AutomationRun {
     key: string;
     type: AutomationStep["type"];
     status: "completed" | "skipped" | "waiting" | "failed";
+    /** Such as `contact_deleted`, `already_in_segment`, `no_change`, `segment_not_found`, `property_not_found` or `property_type_mismatch`. */
     reason?: string;
     /** The branch a condition with branches took. */
     branch?: "condition_met" | "condition_not_met";
     /** The email a `send_email` step sent. */
     email_id?: string;
+    /** The segment an `add_to_segment` step added the contact to. */
+    segment_id?: string;
+    /** What a `contact_update` step changed: the new values, `properties` nested, a removed property `null`. */
+    changes?: {
+      first_name?: string;
+      last_name?: string;
+      unsubscribed?: boolean;
+      properties?: Record<string, PropertyValue | null>;
+    };
     started_at: string;
     completed_at: string | null;
   }>;
