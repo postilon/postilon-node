@@ -77,7 +77,7 @@ export interface SendEmailParams {
   /** Extra email headers, such as `{ "X-Entity-Ref-ID": "order-123" }`. */
   headers?: Record<string, string>;
   tags?: Tag[];
-  /** RFC 3339 time to send at, such as `2026-11-01T09:00:00Z`. */
+  /** When to send: an RFC 3339 time such as `2026-11-01T09:00:00Z`, or a phrase such as `in 1 hour`. */
   scheduled_at?: string;
   /** The sending stream. Left out: the API key's stream, else `transactional`. */
   stream?: string;
@@ -138,7 +138,7 @@ export interface ListEmailsParams extends ListParams {
 
 /** Reschedules a `scheduled` email. */
 export interface UpdateEmailParams {
-  /** RFC 3339 time in the future, such as `2026-11-02T09:00:00Z`. */
+  /** A time in the future: RFC 3339 such as `2026-11-02T09:00:00Z`, or a phrase such as `in 2 hours`. */
   scheduled_at: string;
 }
 
@@ -274,6 +274,8 @@ export interface Template {
   html_template: string;
   text_template: string;
   variables: TemplateVariable[];
+  /** The dashboard's visual editor's blocks and theme; `null` for a template written as HTML. */
+  design: Record<string, unknown> | null;
   /** `draft` until first published, then `published`. */
   status: "draft" | "published";
   published_at: string | null;
@@ -1051,12 +1053,12 @@ export interface UpdateBroadcastParams {
 export interface CreateBroadcastParams extends UpdateBroadcastParams {
   /** Send at once (or at `scheduled_at`) instead of keeping a draft. */
   send?: boolean;
-  /** With `send`: an RFC 3339 time up to 30 days ahead. */
+  /** With `send`: an RFC 3339 time, or a phrase such as `in 1 hour`, up to 30 days ahead. */
   scheduled_at?: string;
 }
 
 export interface SendBroadcastParams {
-  /** An RFC 3339 time up to 30 days ahead; left out, it is sent now. */
+  /** An RFC 3339 time, or a phrase such as `in 1 hour`, up to 30 days ahead; left out, it is sent now. */
   scheduled_at?: string;
 }
 

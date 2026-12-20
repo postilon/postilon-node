@@ -1,6 +1,6 @@
 {
   "name": "@postilon/node",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Node.js SDK for the Postilon transactional email API",
   "license": "MIT",
   "type": "module",

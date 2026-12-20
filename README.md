@@ -35,14 +35,14 @@ The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule),
 
 ## Scheduling
 
-With `scheduled_at` the email waits as `scheduled`. Until it goes out, `emails.update` moves it to another time in the future, and `emails.cancel` cancels it:
+With `scheduled_at`, an RFC 3339 time or a phrase such as `in 1 hour` (as in Resend), the email waits as `scheduled`. Until it goes out, `emails.update` moves it to another time in the future, and `emails.cancel` cancels it:
 
 ```ts
 const email = await postilon.emails.send({ from: "hello@acme.com", to: "jane@example.com", subject: "Reminder", text: "See you.", scheduled_at: "2026-11-01T09:00:00Z" });
 await postilon.emails.update(email.id, { scheduled_at: "2026-11-02T09:00:00Z" });
 ```
 
-A time that is not RFC 3339 or not in the future fails with `400 invalid_scheduled_at`; an email that is no longer `scheduled` with `409 cannot_reschedule`.
+A time that is neither, or not in the future, fails with `400 invalid_scheduled_at`; an email that is no longer `scheduled` with `409 cannot_reschedule`.
 
 ## Templates
 
