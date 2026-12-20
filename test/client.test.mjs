@@ -76,7 +76,7 @@ describe("requests", () => {
 
   it("sends no body or Content-Type on GET, and builds list queries", async () => {
     const calls = mockFetch(() => json(200, { object: "list", data: [], count: 0, total: 0, has_more: false }));
-    await new Postilon(KEY).emails.list({ status: "bounced", q: "jane", source: "api", stream: "receipts", days: 7, limit: 50, offset: 100 });
+    await new Postilon(KEY).emails.list({ status: "bounced", q: "jane", source: "api", stream: "receipts", api_key_id: "key_1", days: 7, limit: 50, offset: 100 });
     const [call] = calls;
     assert.equal(call.method, "GET");
     assert.equal(call.body, undefined);
@@ -88,6 +88,7 @@ describe("requests", () => {
       q: "jane",
       source: "api",
       stream: "receipts",
+      api_key_id: "key_1",
       days: "7",
       limit: "50",
       offset: "100",
@@ -232,6 +233,14 @@ describe("requests", () => {
     ["inboxes.listLabels", (p) => p.inboxes.listLabels("ibx_1"), "GET", "/v1/inboxes/ibx_1/labels"],
     ["inboxes.updateLabel", (p) => p.inboxes.updateLabel("ibx_1", "lbl_1", { name: "Invoices" }), "PATCH", "/v1/inboxes/ibx_1/labels/lbl_1", { name: "Invoices" }],
     ["inboxes.deleteLabel", (p) => p.inboxes.deleteLabel("ibx_1", "lbl_1"), "DELETE", "/v1/inboxes/ibx_1/labels/lbl_1"],
+    ["apiKeys.create", (p) => p.apiKeys.create({ name: "Production", scope: "sending_access", environment: "live", expires_in_days: 90, domain_id: "dom_1", stream: "receipts" }), "POST", "/v1/api-keys", { name: "Production", scope: "sending_access", environment: "live", expires_in_days: 90, domain_id: "dom_1", stream: "receipts" }],
+    ["apiKeys.list", (p) => p.apiKeys.list({ limit: 10 }), "GET", "/v1/api-keys?limit=10"],
+    ["apiKeys.revoke", (p) => p.apiKeys.revoke("key_1"), "POST", "/v1/api-keys/key_1/revoke"],
+    ["apiKeys.delete", (p) => p.apiKeys.delete("key_1"), "DELETE", "/v1/api-keys/key_1"],
+    ["credits.get", (p) => p.credits.get(), "GET", "/v1/credits"],
+    ["credits.get with tz", (p) => p.credits.get({ tz: "Asia/Jakarta" }), "GET", "/v1/credits?tz=Asia%2FJakarta"],
+    ["credits.listLedger", (p) => p.credits.listLedger({ limit: 50, offset: 50 }), "GET", "/v1/credits/ledger?limit=50&offset=50"],
+    ["workspaces.usage", (p) => p.workspaces.usage(), "GET", "/v1/workspaces/usage"],
   ];
   for (const [name, invoke, method, path, body] of routes) {
     it(`${name} → ${method} ${path}`, async () => {
@@ -246,6 +255,17 @@ describe("requests", () => {
       assert.equal(call.headers.get("idempotency-key"), null);
     });
   }
+});
+
+describe("email export", () => {
+  it("downloads the CSV as text", async () => {
+    const csvText = "id,from,to,subject,status,stream,transport,dkim_signed,credits_used,created_at\nmsg_1,a@acme.com,b@example.com,Hi,delivered,transactional,rest_api,true,1,2026-12-20T09:00:00Z\n";
+    const calls = mockFetch(() => new Response(csvText, { status: 200, headers: { "Content-Type": "text/csv" } }));
+    assert.equal(await new Postilon(KEY).emails.exportCsv(), csvText);
+    assert.equal(calls[0].method, "GET");
+    assert.equal(calls[0].url, "https://api.postilon.com/v1/emails/export.csv");
+    assert.equal(calls[0].body, undefined);
+  });
 });
 
 describe("errors", () => {

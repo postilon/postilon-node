@@ -31,7 +31,7 @@ const email = await postilon.emails.send({
 
 `send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to`, `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
-The client also covers `emails.sendBatch`, `get`, `list` and `cancel`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; and `inboxes`.
+The client also covers `emails.sendBatch`, `get`, `list`, `cancel` and `exportCsv`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
 
 ## Streams
 
@@ -99,6 +99,21 @@ for (;;) {
   offset += page.count;
 }
 ```
+
+## API keys and credits
+
+Create, list, revoke and delete API keys. The `token` of a new key is shown only once, so store it right away:
+
+```ts
+const { api_key, token } = await postilon.apiKeys.create({ name: "Billing service", scope: "sending_access", stream: "receipts" });
+
+const sent = await postilon.emails.list({ api_key_id: api_key.id }); // emails this key sent
+await postilon.apiKeys.revoke(api_key.id); // stops it at once
+```
+
+`create` also takes `environment` (`live` or `test`), `expires_in_days` and `domain_id`, which lets the key send only from that domain. A key cannot create one that may do more than itself (`403 insufficient_scope`).
+
+`postilon.credits.get()` returns the `credit_balance`, the `next_expiry` and `live_sent_24h`; `credits.listLedger({ limit, offset })` lists every change of the balance, newest first. Credits are bought in the dashboard. `postilon.workspaces.usage()` returns the domains and members against the workspace's limits, and `emails.exportCsv()` every email of the workspace as CSV text.
 
 ## Verify webhooks
 

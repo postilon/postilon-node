@@ -129,6 +129,8 @@ export interface ListEmailsParams extends ListParams {
   source?: "api" | "smtp";
   /** Only emails sent in this stream. */
   stream?: string;
+  /** Only emails sent with this API key, through the API or the SMTP relay. */
+  api_key_id?: string;
   /** Only emails created in the last N days. */
   days?: number;
 }
@@ -168,6 +170,8 @@ export interface Email {
   /** The sending stream, such as `transactional`. */
   stream: string;
   credits_used: number;
+  /** The API key that sent it; absent for emails sent from the dashboard and broadcasts. */
+  api_key_id?: string;
   dkim_signed: boolean;
   events: EmailEvent[];
   scheduled_at?: string;
@@ -572,6 +576,92 @@ export interface Analytics {
     rates: { delivered: number; bounced: number; opened: number; complained: number };
   }>;
   bounces: { permanent: number; transient: number; undetermined: number; suppressed: number };
+}
+
+// Workspace
+
+export interface WorkspaceUsage {
+  /** Domains in the workspace. */
+  domains: number;
+  /** 3 until the first top-up; `-1` for no limit. */
+  domains_limit: number;
+  /** Requests per second the workspace may make. */
+  api_rate_limit: number;
+  members: number;
+  /** Pending invitations. */
+  invited: number;
+}
+
+// API keys
+
+export interface ApiKey {
+  id: string;
+  workspace_id: string;
+  name: string;
+  /** The key's first characters, to tell it apart; the secret is shown only when it is created. */
+  key_prefix: string;
+  scope: "full_access" | "sending_access";
+  environment: "live" | "test";
+  /** Set: the key sends only from this domain. */
+  domain_id?: string;
+  /** Set: the key sends only in this stream. */
+  stream?: string;
+  last_used_at?: string;
+  expires_at?: string;
+  revoked_at?: string;
+  status: "active" | "revoked" | "expired";
+  created_at: string;
+}
+
+export interface CreateApiKeyParams {
+  name: string;
+  /** Default `full_access`; `sending_access` can only call `/v1/emails`. */
+  scope?: "full_access" | "sending_access";
+  /** Default `live`. */
+  environment?: "live" | "test";
+  /** Days until the key expires, at most 3650; without it the key never expires. */
+  expires_in_days?: number;
+  /** The key can only send from this domain. */
+  domain_id?: string;
+  /** The key sends in this stream, and only in it. */
+  stream?: string;
+}
+
+export interface CreateApiKeyResponse {
+  api_key: ApiKey;
+  /** The key itself (`ps_live_…` or `ps_test_…`), shown only this once. */
+  token: string;
+}
+
+// Credits
+
+export interface CreditsParams {
+  /** An IANA time zone for the months of `monthly_usage`, default `UTC`. */
+  tz?: string;
+}
+
+export interface Credits {
+  credit_balance: number;
+  /** The next unused credits to expire (credits last 90 days), or `null`. */
+  next_expiry: { at: string; credits: number } | null;
+  /** Live recipients sent in the last 24 hours. */
+  live_sent_24h: number;
+  /** Credits used per month (`YYYY-MM`), the last 12 months with any use, newest first. */
+  monthly_usage: Array<{ month: string; credits: number }>;
+}
+
+export interface CreditLedgerEntry {
+  id: string;
+  workspace_id: string;
+  /** Positive when credits were added, negative when used. */
+  amount: number;
+  balance_after: number;
+  /** Such as `signup_bonus`, `topup`, `auto_recharge`, `usage` or `refund`. */
+  transaction_type: string;
+  description: string;
+  /** When credits added by this entry expire. */
+  expires_at?: string;
+  created_at: string;
 }
 
 // Audience

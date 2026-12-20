@@ -1,10 +1,12 @@
 export { Postilon, type PostilonOptions } from "./client.js";
 export type {
   AnalyticsResource,
+  ApiKeys,
   Automations,
   Broadcasts,
   ContactProperties,
   Contacts,
+  CreditsResource,
   Domains,
   Emails,
   Events,
@@ -18,6 +20,7 @@ export type {
   Templates,
   Topics,
   Webhooks,
+  Workspaces,
 } from "./client.js";
 export { PostilonError } from "./errors.js";
 export { verifyWebhookSignature, type VerifySignatureOptions } from "./signature.js";

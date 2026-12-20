@@ -3,6 +3,7 @@ import { verifyWebhookSignature, type VerifySignatureOptions } from "./signature
 import type {
   Analytics,
   AnalyticsParams,
+  ApiKey,
   Automation,
   AutomationRun,
   Broadcast,
@@ -13,6 +14,8 @@ import type {
   ContactProperty,
   ContactSegmentMembership,
   ContactTopic,
+  CreateApiKeyParams,
+  CreateApiKeyResponse,
   CreateAutomationParams,
   CreateBroadcastParams,
   CreateContactParams,
@@ -23,6 +26,9 @@ import type {
   CreateTopicParams,
   CustomEvent,
   CreateDomainParams,
+  CreditLedgerEntry,
+  Credits,
+  CreditsParams,
   CreateStreamParams,
   CreateSuppressionParams,
   CreateTemplateParams,
@@ -93,6 +99,7 @@ import type {
   Webhook,
   WebhookDelivery,
   WebhookEventType,
+  WorkspaceUsage,
 } from "./types.js";
 
 export interface PostilonOptions {
@@ -144,6 +151,9 @@ export class Postilon {
   readonly automations: Automations;
   readonly events: Events;
   readonly inboxes: Inboxes;
+  readonly apiKeys: ApiKeys;
+  readonly credits: CreditsResource;
+  readonly workspaces: Workspaces;
 
   /** @param apiKey A `ps_live_…` or `ps_test_…` key. */
   constructor(apiKey: string, options: PostilonOptions = {}) {
@@ -193,6 +203,9 @@ export class Postilon {
     this.automations = new Automations(request);
     this.events = new Events(request);
     this.inboxes = new Inboxes(request);
+    this.apiKeys = new ApiKeys(request);
+    this.credits = new CreditsResource(request);
+    this.workspaces = new Workspaces(request);
   }
 }
 
@@ -222,6 +235,11 @@ export class Emails {
   /** `POST /v1/emails/{id}/cancel`: a queued or scheduled email; fails with `409 cannot_cancel` once delivery started. */
   cancel(emailId: string): Promise<Omit<Email, "source">> {
     return this.request("POST", `/v1/emails/${id(emailId)}/cancel`);
+  }
+
+  /** `GET /v1/emails/export.csv`: every email of the workspace as CSV text, newest first. */
+  exportCsv(): Promise<string> {
+    return this.request("GET", "/v1/emails/export.csv", { as: "text" });
   }
 }
 
@@ -875,6 +893,54 @@ export class Inboxes {
   /** Deletes the label; it leaves every thread. */
   deleteLabel(inbox: string, labelId: string): Promise<Deleted & { object: "inbox_label"; id: string }> {
     return this.request("DELETE", `/v1/inboxes/${id(inbox)}/labels/${id(labelId)}`);
+  }
+}
+
+/** API keys of the workspace. A key cannot create one that may do more than itself. */
+export class ApiKeys {
+  constructor(private readonly request: RequestFn) {}
+
+  /** The response's `token` is the key itself, shown only this once. */
+  create(params: CreateApiKeyParams): Promise<CreateApiKeyResponse> {
+    return this.request("POST", "/v1/api-keys", { body: params });
+  }
+
+  /** Keys without their secret. */
+  list(params: ListParams = {}): Promise<List<ApiKey>> {
+    return this.request("GET", "/v1/api-keys", { query: { ...params } });
+  }
+
+  /** Stops the key at once; it stays listed as `revoked`. */
+  revoke(apiKeyId: string): Promise<ApiKey> {
+    return this.request("POST", `/v1/api-keys/${id(apiKeyId)}/revoke`);
+  }
+
+  delete(apiKeyId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/api-keys/${id(apiKeyId)}`);
+  }
+}
+
+/** The workspace's credits. Credits are bought in the dashboard. */
+export class CreditsResource {
+  constructor(private readonly request: RequestFn) {}
+
+  /** `GET /v1/credits`: the balance, the next expiry and the live recipients in the last 24 hours. */
+  get(params: CreditsParams = {}): Promise<Credits> {
+    return this.request("GET", "/v1/credits", { query: { ...params } });
+  }
+
+  /** `GET /v1/credits/ledger`: every change of the balance, newest first. */
+  listLedger(params: ListParams = {}): Promise<List<CreditLedgerEntry>> {
+    return this.request("GET", "/v1/credits/ledger", { query: { ...params } });
+  }
+}
+
+export class Workspaces {
+  constructor(private readonly request: RequestFn) {}
+
+  /** `GET /v1/workspaces/usage`: domains, members and the request rate against the workspace's limits. */
+  usage(): Promise<WorkspaceUsage> {
+    return this.request("GET", "/v1/workspaces/usage");
   }
 }
 
