@@ -115,6 +115,13 @@ describe("requests", () => {
   const routes = [
     ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }],
     ["emails.sendBatch scheduled", (p) => p.emails.sendBatch({ from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }],
+    ["emails.sendBatch list of emails", (p) => p.emails.sendBatch([
+      { from: "a@acme.com", to: ["b@example.com"], cc: "c@example.com", subject: "Receipt", html: "<p>Hi</p>", tags: [{ name: "kind", value: "receipt" }] },
+      { from: "news@acme.com", to: "d@example.com", template_id: "tmpl_1", variables: { name: "Dee" }, scheduled_at: "in 1 hour" },
+    ]), "POST", "/v1/emails/batch", [
+      { from: "a@acme.com", to: ["b@example.com"], cc: "c@example.com", subject: "Receipt", html: "<p>Hi</p>", tags: [{ name: "kind", value: "receipt" }] },
+      { from: "news@acme.com", to: "d@example.com", template_id: "tmpl_1", variables: { name: "Dee" }, scheduled_at: "in 1 hour" },
+    ]],
     ["emails.get", (p) => p.emails.get("msg_1"), "GET", "/v1/emails/msg_1"],
     ["emails.cancel", (p) => p.emails.cancel("msg_1"), "POST", "/v1/emails/msg_1/cancel"],
     ["emails.update", (p) => p.emails.update("msg_1", { scheduled_at: "2026-11-02T09:00:00Z" }), "PATCH", "/v1/emails/msg_1", { scheduled_at: "2026-11-02T09:00:00Z" }],

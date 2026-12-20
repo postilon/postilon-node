@@ -63,6 +63,7 @@ import type {
   SearchThreadsParams,
   Segment,
   SegmentParams,
+  SendBatchEmail,
   SendBatchParams,
   SendBatchResponse,
   SendBroadcastParams,
@@ -220,8 +221,12 @@ export class Emails {
     return this.request("POST", "/v1/emails", { body: params, idempotencyKey: options.idempotencyKey });
   }
 
-  /** `POST /v1/emails/batch`: up to 100 emails, all or nothing. */
-  sendBatch(params: SendBatchParams): Promise<SendBatchResponse> {
+  /**
+   * `POST /v1/emails/batch`: up to 100 emails, all or nothing. Either a list of whole emails, each with its own
+   * `from`, `to`, content and `scheduled_at` (as Resend's batch send, without attachments), or shared content
+   * with a `batch` of recipients.
+   */
+  sendBatch(params: SendBatchEmail[] | SendBatchParams): Promise<SendBatchResponse> {
     return this.request("POST", "/v1/emails/batch", { body: params });
   }
 

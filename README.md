@@ -33,16 +33,29 @@ const email = await postilon.emails.send({
 
 The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel` and `exportCsv`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
 
+## Batch
+
+`emails.sendBatch` sends up to 100 emails, all or nothing. As in Resend, give a list of emails, each with every field of `send` except `attachments`:
+
+```ts
+const { data } = await postilon.emails.sendBatch([
+  { from: "Acme <hello@acme.com>", to: "jane@example.com", subject: "Your receipt", html: "<p>Thanks.</p>" },
+  { from: "Acme <news@acme.com>", to: "omar@example.com", template_id: "tmpl_1", variables: { name: "Omar" }, scheduled_at: "tomorrow at 9am" },
+]);
+```
+
+`data` has an `id` per email, in order. An object with shared content and a `batch` of recipients works too: `sendBatch({ from, subject, html, batch: [{ to, variables, scheduled_at }] })`.
+
 ## Scheduling
 
-With `scheduled_at`, an RFC 3339 time or a phrase such as `in 1 hour` or `tomorrow at 9am` (as in Resend; also per email in `sendBatch`), the email waits as `scheduled`. Until it goes out, `emails.update` moves it to another time in the future, and `emails.cancel` cancels it:
+With `scheduled_at`, an RFC 3339 time or a phrase such as `in 1 hour` or `tomorrow at 9am` (as in Resend; also per email in `sendBatch`), the email waits as `scheduled`, at most 30 days ahead. Until it goes out, `emails.update` moves it to another time in the future, and `emails.cancel` cancels it:
 
 ```ts
 const email = await postilon.emails.send({ from: "hello@acme.com", to: "jane@example.com", subject: "Reminder", text: "See you.", scheduled_at: "2026-11-01T09:00:00Z" });
 await postilon.emails.update(email.id, { scheduled_at: "2026-11-02T09:00:00Z" });
 ```
 
-A time that is neither, or not in the future, fails with `400 invalid_scheduled_at`; an email that is no longer `scheduled` with `409 cannot_reschedule`.
+A time that is neither, not in the future, or more than 30 days ahead fails with `400 invalid_scheduled_at`; an email that is no longer `scheduled` with `409 cannot_reschedule`.
 
 ## Templates
 
@@ -78,7 +91,7 @@ await postilon.emails.list({ stream: "receipts" });
 await postilon.suppressions.create({ email_address: "jane@example.com", reason: "unsubscribe", stream: "receipts" });
 ```
 
-Without `stream`, an email goes in the API key's stream, or else in `transactional`; `sendBatch` takes one `stream` for the whole batch. A key bound to a stream can send only in it (`403 stream_restricted`). A suppression without `stream` applies to every stream. Emails and email webhook events carry their `stream`. `streams` also has `list`, `get(name)`, `update(name, { description })` and `delete(name)`, which fails with `409 stream_in_use` while an active API key sends in the stream.
+Without `stream`, an email goes in the API key's stream, or else in `transactional`; `sendBatch` with shared content takes one `stream` for the whole batch. A key bound to a stream can send only in it (`403 stream_restricted`). A suppression without `stream` applies to every stream. Emails and email webhook events carry their `stream`. `streams` also has `list`, `get(name)`, `update(name, { description })` and `delete(name)`, which fails with `409 stream_in_use` while an active API key sends in the stream.
 
 ## Test keys
 

@@ -122,6 +122,9 @@ export interface SendBatchParams {
   }>;
 }
 
+/** One email of a batch sent as a list, as Resend's batch send: `SendEmailParams` without attachments. */
+export type SendBatchEmail = Omit<SendEmailParams, "attachments">;
+
 export interface SendBatchResponse {
   object: "batch_result";
   count: number;
