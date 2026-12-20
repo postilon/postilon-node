@@ -1096,10 +1096,13 @@ export type ConditionOperator =
 export type AutomationCondition =
   | {
       type: "rule";
-      /** Such as `event.plan`, `contact.plan`, `segment.<id>` or `topic.<id>`. */
+      /**
+       * Such as `event.plan`, `contact.plan`, `segment.<id>`, `topic.<id>`, or, after a
+       * `wait_for_event` step, `wait_events.<event_name>` (`exists` once it arrived) and `wait_events.<event_name>.<field>`.
+       */
       field: string;
       operator: ConditionOperator;
-      /** A fixed value, or `{ var: "event.order_id" }`. Not for `exists` and `is_empty`. */
+      /** A fixed value, or a variable such as `{ var: "event.order_id" }` (`event.`, `contact.` or `wait_events.`). Not for `exists` and `is_empty`. */
       value?: unknown;
     }
   | { type: "and" | "or"; rules: AutomationCondition[] };
@@ -1116,20 +1119,59 @@ export type AutomationStep =
   /** Adds the contact to the segment; nothing happens when it is in it already. */
   | { key: string; type: "add_to_segment"; config: AddToSegmentStepConfig }
   /** Changes the contact as `contacts.update` does. */
-  | { key: string; type: "contact_update"; config: ContactUpdateStepConfig };
+  | { key: string; type: "contact_update"; config: ContactUpdateStepConfig }
+  /** Waits until the contact receives the custom event, or until the timeout; then goes on with the next step. */
+  | { key: string; type: "wait_for_event"; config: WaitForEventStepConfig }
+  /** Opts the contact in to or out of one topic. */
+  | { key: string; type: "topic_update"; config: TopicUpdateStepConfig }
+  /** Ends the run (`skipped`, `skip_repeats`) when the contact already went through this step. */
+  | { key: string; type: "skip_repeats"; config: SkipRepeatsStepConfig }
+  /** Deletes the contact, permanently, and ends the run. */
+  | { key: string; type: "contact_delete"; config: Record<string, never> };
+
+/** A value read when the step runs: `event.<field>` from the triggering event, or `contact.<field>` from the contact. */
+export interface AutomationVariable {
+  var: string;
+}
 
 export interface AddToSegmentStepConfig {
   segment_id: string;
 }
 
-/** At least one field to activate. Each property must be defined, with a value of its type. */
+/**
+ * At least one field to activate. Each property must be defined, with a value of its type. Any value can be
+ * a variable instead, such as `{ var: "event.plan" }`: one without a value leaves the field as it is.
+ */
 export interface ContactUpdateStepConfig {
-  first_name?: string;
-  last_name?: string;
-  unsubscribed?: boolean;
+  first_name?: string | AutomationVariable;
+  last_name?: string | AutomationVariable;
+  unsubscribed?: boolean | AutomationVariable;
   /** Merged into the contact's properties; `null` removes one. */
-  properties?: Record<string, PropertyValue | null>;
+  properties?: Record<string, PropertyValue | null | AutomationVariable>;
 }
+
+export interface WaitForEventStepConfig {
+  /** Such as `payment.succeeded`. Its payload is kept on the run as `wait_events.<event_name>`. */
+  event_name: string;
+  /** A duration as a delay takes, such as `"3 days"`; at most and by default `"30 days"`. */
+  timeout?: string;
+  /**
+   * Which events end the wait: `event.<field>` fields read the event that arrives, `contact.<field>` the contact,
+   * and a `{ var: "event.<field>" }` value the event that started the run. No `wait_events.` fields.
+   */
+  filter_rule?: AutomationCondition;
+}
+
+export interface TopicUpdateStepConfig {
+  topic_id: string;
+  subscription: "opt_in" | "opt_out";
+}
+
+/**
+ * `for`: the contact goes through again once `duration` (1 hour to 90 days, such as `"7 days"`) passed since another
+ * run went through. `always`: only when it has not reached the step in the last 180 days.
+ */
+export type SkipRepeatsStepConfig = { skip: "for"; duration: string } | { skip: "always" };
 
 /** A condition's two branches, each its own list of steps (nested at most 5 deep); an empty one ends the run. */
 export interface AutomationStepBranches {
@@ -1184,7 +1226,7 @@ export interface AutomationRun {
   contact_id: string;
   email: string;
   status: AutomationRunStatus;
-  /** Such as `contact_deleted`, `marketing_limit_reached` or `card_required`. */
+  /** Such as `contact_deleted`, `skip_repeats`, `marketing_limit_reached` or `card_required`. */
   status_reason?: string;
   /** The key of the step it is at. */
   current_step: string;
@@ -1195,7 +1237,10 @@ export interface AutomationRun {
     key: string;
     type: AutomationStep["type"];
     status: "completed" | "skipped" | "waiting" | "failed";
-    /** Such as `contact_deleted`, `already_in_segment`, `no_change`, `segment_not_found`, `property_not_found` or `property_type_mismatch`. */
+    /**
+     * Such as `contact_deleted`, `already_in_segment`, `no_change`, `segment_not_found`, `topic_not_found`,
+     * `property_not_found`, `property_type_mismatch`, `skip_repeats`, or for `wait_for_event` `received` or `timed_out`.
+     */
     reason?: string;
     /** The branch a condition with branches took. */
     branch?: "condition_met" | "condition_not_met";
@@ -1210,13 +1255,25 @@ export interface AutomationRun {
       unsubscribed?: boolean;
       properties?: Record<string, PropertyValue | null>;
     };
+    /** The topic a `topic_update` step changed, and the subscription it set. */
+    topic_id?: string;
+    subscription?: "opt_in" | "opt_out";
+    /** The event a `wait_for_event` step waits for, and until when (`status` `waiting` meanwhile). */
+    event_name?: string;
+    until?: string;
     started_at: string;
     completed_at: string | null;
   }>;
+  /** The payloads of the events its `wait_for_event` steps received, by event name. */
+  wait_events: Record<string, Record<string, unknown>>;
   next_run_at: string | null;
   started_at: string;
   completed_at: string | null;
   created_at: string;
+  /** The failed run this run retries. */
+  retry_of?: string;
+  /** The run that retries this one. */
+  retried_run_id?: string;
 }
 
 export interface ListAutomationRunsParams extends ListParams {

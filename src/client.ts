@@ -757,6 +757,16 @@ export class Automations {
   cancelRun(automationId: string, runId: string): Promise<AutomationRun> {
     return this.request("POST", `/v1/automations/${id(automationId)}/runs/${id(runId)}/cancel`);
   }
+
+  /**
+   * Retries a run without sending the event again; the automation must be active. A `failed` run is retried
+   * once, within 30 days, if it sent no email, as a new run from the trigger (`retry_of`); a `quota_exceeded` run
+   * goes on at once (`402 card_required`, `429 marketing_limit_reached` while what held it is there). Answers
+   * the run that goes on. It can send real email.
+   */
+  retryRun(automationId: string, runId: string): Promise<AutomationRun> {
+    return this.request("POST", `/v1/automations/${id(automationId)}/runs/${id(runId)}/retry`);
+  }
 }
 
 /** Custom events that start automations. */
