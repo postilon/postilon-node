@@ -1014,8 +1014,17 @@ export type AutomationStep =
   | { key: string; type: "send_email"; config: SendEmailStepConfig }
   /** `duration` such as `"3 days"`, at most 30 days. */
   | { key: string; type: "delay"; config: { duration: string } }
-  /** The run goes on when the condition matches, and ends when it does not. */
-  | { key: string; type: "condition"; config: AutomationCondition };
+  /**
+   * Without `branches`, the run goes on when the condition matches and ends when it does not.
+   * With `branches`, it goes on in `condition_met` or `condition_not_met`; such a condition is the last step of its list.
+   */
+  | { key: string; type: "condition"; config: AutomationCondition; branches?: AutomationStepBranches };
+
+/** A condition's two branches, each its own list of steps (nested at most 5 deep); an empty one ends the run. */
+export interface AutomationStepBranches {
+  condition_met: AutomationStep[];
+  condition_not_met: AutomationStep[];
+}
 
 export interface Automation {
   id: string;
@@ -1076,6 +1085,8 @@ export interface AutomationRun {
     type: AutomationStep["type"];
     status: "completed" | "skipped" | "waiting" | "failed";
     reason?: string;
+    /** The branch a condition with branches took. */
+    branch?: "condition_met" | "condition_not_met";
     /** The email a `send_email` step sent. */
     email_id?: string;
     started_at: string;
@@ -1091,6 +1102,15 @@ export interface ListAutomationRunsParams extends ListParams {
   /** One status or several. */
   status?: AutomationRunStatus | AutomationRunStatus[];
 }
+
+export interface TestAutomationStepParams {
+  /** 1 to 5 addresses. */
+  to: string[];
+  /** A sample event for the `{{ event.<field> }}` placeholders. */
+  payload?: Record<string, unknown>;
+}
+
+export type TestAutomationStepResponse = TestBroadcastResponse;
 
 // Custom events
 

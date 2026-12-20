@@ -77,6 +77,8 @@ import type {
   Stream,
   Suppression,
   Template,
+  TestAutomationStepParams,
+  TestAutomationStepResponse,
   TestBroadcastParams,
   TestBroadcastResponse,
   Topic,
@@ -734,6 +736,11 @@ export class Automations {
   /** Stops new runs; runs in progress wait at their step. */
   pause(automationId: string): Promise<Automation> {
     return this.request("POST", `/v1/automations/${id(automationId)}/pause`);
+  }
+
+  /** Sends a `send_email` step, in any branch, as a test, its subject starting with `[Test]`. */
+  testStep(automationId: string, stepKey: string, params: TestAutomationStepParams): Promise<TestAutomationStepResponse> {
+    return this.request("POST", `/v1/automations/${id(automationId)}/steps/${id(stepKey)}/test`, { body: params });
   }
 
   /** Its runs, newest first. */
