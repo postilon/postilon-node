@@ -113,9 +113,10 @@ describe("requests", () => {
 
   // [description, call, method, path, body]
   const routes = [
-    ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1" } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1" } }] }],
+    ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }],
     ["emails.get", (p) => p.emails.get("msg_1"), "GET", "/v1/emails/msg_1"],
     ["emails.cancel", (p) => p.emails.cancel("msg_1"), "POST", "/v1/emails/msg_1/cancel"],
+    ["emails.update", (p) => p.emails.update("msg_1", { scheduled_at: "2026-11-02T09:00:00Z" }), "PATCH", "/v1/emails/msg_1", { scheduled_at: "2026-11-02T09:00:00Z" }],
     ["domains.create", (p) => p.domains.create({ domain_name: "acme.com" }), "POST", "/v1/domains", { domain_name: "acme.com" }],
     ["domains.list", (p) => p.domains.list(), "GET", "/v1/domains"],
     ["domains.get", (p) => p.domains.get("dom_1"), "GET", "/v1/domains/dom_1"],
@@ -126,6 +127,9 @@ describe("requests", () => {
     ["templates.list", (p) => p.templates.list({ limit: 5 }), "GET", "/v1/templates?limit=5"],
     ["templates.get", (p) => p.templates.get("tmpl_1"), "GET", "/v1/templates/tmpl_1"],
     ["templates.update", (p) => p.templates.update("tmpl_1", { html_template: "<p/>" }), "PATCH", "/v1/templates/tmpl_1", { html_template: "<p/>" }],
+    ["templates.update variables", (p) => p.templates.update("tmpl_1", { variables: ["name", { key: "total", type: "number", fallback_value: 0 }] }), "PATCH", "/v1/templates/tmpl_1", { variables: ["name", { key: "total", type: "number", fallback_value: 0 }] }],
+    ["templates.publish", (p) => p.templates.publish("tmpl_1"), "POST", "/v1/templates/tmpl_1/publish"],
+    ["templates.duplicate", (p) => p.templates.duplicate("tmpl_1"), "POST", "/v1/templates/tmpl_1/duplicate"],
     ["templates.delete", (p) => p.templates.delete("tmpl_1"), "DELETE", "/v1/templates/tmpl_1"],
     ["files.upload", (p) => p.files.upload({ filename: "a.pdf", content_type: "application/pdf", content: "JVBERi0=" }), "POST", "/v1/files", { filename: "a.pdf", content_type: "application/pdf", content: "JVBERi0=" }],
     ["files.list", (p) => p.files.list(), "GET", "/v1/files"],
@@ -294,6 +298,21 @@ describe("errors", () => {
       [403, "stream_restricted", (p) => p.emails.send({ from: "a@acme.com", to: "b@example.com", subject: "s", stream: "newsletter" })],
       [409, "stream_exists", (p) => p.streams.create({ name: "receipts" })],
       [409, "stream_in_use", (p) => p.streams.delete("receipts")],
+    ]) {
+      mockFetch(() => json(status, { error: { code, message: "Refused." } }));
+      const err = await invoke(new Postilon(KEY)).catch((e) => e);
+      assert.ok(err instanceof PostilonError);
+      assert.deepEqual([err.status, err.code], [status, code]);
+    }
+  });
+
+  it("passes template and reschedule error codes through", async () => {
+    for (const [status, code, invoke] of [
+      [422, "template_not_published", (p) => p.emails.send({ from: "a@acme.com", to: "b@example.com", template_id: "tmpl_1" })],
+      [422, "missing_template_variable", (p) => p.emails.send({ from: "a@acme.com", to: "b@example.com", template_id: "tmpl_1" })],
+      [422, "invalid_template_variable", (p) => p.emails.sendBatch({ from: "a@acme.com", template_id: "tmpl_1", batch: [{ to: "b@example.com", variables: { total: "many" } }] })],
+      [400, "invalid_scheduled_at", (p) => p.emails.update("msg_1", { scheduled_at: "tomorrow" })],
+      [409, "cannot_reschedule", (p) => p.emails.update("msg_1", { scheduled_at: "2026-11-02T09:00:00Z" })],
     ]) {
       mockFetch(() => json(status, { error: { code, message: "Refused." } }));
       const err = await invoke(new Postilon(KEY)).catch((e) => e);

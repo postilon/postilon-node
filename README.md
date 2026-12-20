@@ -29,9 +29,42 @@ const email = await postilon.emails.send({
 // { id: "msg_…", status: "queued", … }
 ```
 
-`send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to`, `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
+`send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to`, `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables` (strings or numbers), `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
-The client also covers `emails.sendBatch`, `get`, `list`, `cancel` and `exportCsv`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
+The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel` and `exportCsv`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
+
+## Scheduling
+
+With `scheduled_at` the email waits as `scheduled`. Until it goes out, `emails.update` moves it to another time in the future, and `emails.cancel` cancels it:
+
+```ts
+const email = await postilon.emails.send({ from: "hello@acme.com", to: "jane@example.com", subject: "Reminder", text: "See you.", scheduled_at: "2026-11-01T09:00:00Z" });
+await postilon.emails.update(email.id, { scheduled_at: "2026-11-02T09:00:00Z" });
+```
+
+A time that is not RFC 3339 or not in the future fails with `400 invalid_scheduled_at`; an email that is no longer `scheduled` with `409 cannot_reschedule`.
+
+## Templates
+
+Editing a [template](https://postilon.com/docs/sending#templates) changes its draft; emails are sent with the version last published. `status` is `draft` until the first publish, then `published`, and `has_unpublished_versions` says whether the draft differs from what is sent:
+
+```ts
+const template = await postilon.templates.create({
+  name: "Order shipped",
+  subject_template: "Order {{ order_id }} is on its way",
+  html_template: "<p>Hi {{ name }}, your order of {{ total }} items has shipped.</p>",
+  variables: [
+    { key: "name", type: "string", fallback_value: "there" },
+    { key: "order_id", type: "string", fallback_value: null },
+    { key: "total", type: "number", fallback_value: null },
+  ],
+});
+await postilon.templates.publish(template.id);
+
+await postilon.emails.send({ from: "shop@acme.com", to: "jane@example.com", template_id: template.id, variables: { order_id: "A-1001", total: 3 } });
+```
+
+A declared variable without a `fallback_value` must be sent (`422 missing_template_variable`), and a `number` variable takes a number (`422 invalid_template_variable`). Sending with a template never published fails with `422 template_not_published`. `templates` also has `list`, `get`, `update` (the draft), `duplicate` (a new draft named "… (copy)") and `delete`.
 
 ## Streams
 

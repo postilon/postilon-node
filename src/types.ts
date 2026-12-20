@@ -69,9 +69,10 @@ export interface SendEmailParams {
   html?: string;
   text?: string;
   reply_to?: string;
+  /** Renders the template's published version. */
   template_id?: string;
-  /** Values for `{{ variable }}` placeholders. */
-  variables?: Record<string, string>;
+  /** Values for `{{ variable }}` placeholders, as strings or numbers. */
+  variables?: Record<string, string | number>;
   attachments?: Attachment[];
   /** Extra email headers, such as `{ "X-Entity-Ref-ID": "order-123" }`. */
   headers?: Record<string, string>;
@@ -113,7 +114,7 @@ export interface SendBatchParams {
   /** The sending stream for the whole batch. Left out: the API key's stream, else `transactional`. */
   stream?: string;
   /** 1 to 100 emails, each with its own recipient and variables. */
-  batch: Array<{ to: string; variables?: Record<string, string> }>;
+  batch: Array<{ to: string; variables?: Record<string, string | number> }>;
 }
 
 export interface SendBatchResponse {
@@ -133,6 +134,12 @@ export interface ListEmailsParams extends ListParams {
   api_key_id?: string;
   /** Only emails created in the last N days. */
   days?: number;
+}
+
+/** Reschedules a `scheduled` email. */
+export interface UpdateEmailParams {
+  /** RFC 3339 time in the future, such as `2026-11-02T09:00:00Z`. */
+  scheduled_at: string;
 }
 
 export interface EmailEvent {
@@ -243,6 +250,22 @@ export interface DomainVerification {
 
 // Templates
 
+/**
+ * A variable a template declares. A send that leaves it out, or sends it empty, gets `fallback_value`; one
+ * without a fallback must be given (`422 missing_template_variable`). A `number` variable takes a number, or a
+ * string that is one (`422 invalid_template_variable`).
+ */
+export interface TemplateVariable {
+  /** Letters, digits and underscores, as in `{{ order_id }}`. */
+  key: string;
+  type: "string" | "number";
+  /** Of the variable's type, or `null` for none. */
+  fallback_value: string | number | null;
+}
+
+/**
+ * The template's fields are its draft; emails are sent with the version last published (`templates.publish`).
+ */
 export interface Template {
   id: string;
   workspace_id: string;
@@ -250,8 +273,12 @@ export interface Template {
   subject_template: string;
   html_template: string;
   text_template: string;
-  /** The variable names the template uses, for reference. */
-  variables: string[];
+  variables: TemplateVariable[];
+  /** `draft` until first published, then `published`. */
+  status: "draft" | "published";
+  published_at: string | null;
+  /** The draft differs from the published version. */
+  has_unpublished_versions: boolean;
   updated_at: string;
   created_at: string;
 }
@@ -261,10 +288,14 @@ export interface CreateTemplateParams {
   subject_template?: string;
   html_template?: string;
   text_template?: string;
-  variables?: string[];
+  /**
+   * At most 50, each key once. A plain name, as in `["name"]`, is a `string` variable without a fallback;
+   * `type` defaults to `string` and `fallback_value` to none.
+   */
+  variables?: Array<string | { key: string; type?: TemplateVariable["type"]; fallback_value?: string | number | null }>;
 }
 
-/** Fields left out (or empty) keep their current value. */
+/** Changes the draft. Fields left out (or empty) keep their current value; `variables` replaces the list (`[]` clears it). */
 export type UpdateTemplateParams = Partial<CreateTemplateParams>;
 
 // Files
@@ -1195,7 +1226,7 @@ export interface Automation {
     running: number;
     completed: number;
     failed: number;
-    cancelled: number;
+    canceled: number;
     skipped: number;
     quota_exceeded: number;
     emails: number;
@@ -1218,7 +1249,7 @@ export interface ListAutomationsParams extends ListParams {
   status?: Automation["status"];
 }
 
-export type AutomationRunStatus = "running" | "completed" | "failed" | "cancelled" | "skipped" | "quota_exceeded";
+export type AutomationRunStatus = "running" | "completed" | "failed" | "canceled" | "skipped" | "quota_exceeded";
 
 export interface AutomationRun {
   id: string;
@@ -1226,7 +1257,7 @@ export interface AutomationRun {
   contact_id: string;
   email: string;
   status: AutomationRunStatus;
-  /** Such as `contact_deleted`, `skip_repeats`, `marketing_limit_reached` or `card_required`. */
+  /** Such as `contact_deleted`, `skip_repeats`, `marketing_limit_reached`, `card_required` or `internal_error`. */
   status_reason?: string;
   /** The key of the step it is at. */
   current_step: string;

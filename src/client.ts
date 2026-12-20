@@ -89,6 +89,7 @@ import type {
   UpdateContactPropertyParams,
   UpdateContactTopicsParams,
   UpdateDomainParams,
+  UpdateEmailParams,
   UpdateEventParams,
   UpdateInboxParams,
   UpdateLabelParams,
@@ -234,6 +235,14 @@ export class Emails {
     return this.request("GET", "/v1/emails", { query: { ...params } });
   }
 
+  /**
+   * `PATCH /v1/emails/{id}`: moves a scheduled email to a new `scheduled_at` in the future (`400 invalid_scheduled_at`
+   * otherwise), and adds an `email.rescheduled` event. Fails with `409 cannot_reschedule` once it is no longer `scheduled`.
+   */
+  update(emailId: string, params: UpdateEmailParams): Promise<Email> {
+    return this.request("PATCH", `/v1/emails/${id(emailId)}`, { body: params });
+  }
+
   /** `POST /v1/emails/{id}/cancel`: a queued or scheduled email; fails with `409 cannot_cancel` once delivery started. */
   cancel(emailId: string): Promise<Omit<Email, "source">> {
     return this.request("POST", `/v1/emails/${id(emailId)}/cancel`);
@@ -312,6 +321,16 @@ export class Templates {
 
   update(templateId: string, params: UpdateTemplateParams): Promise<Template> {
     return this.request("PATCH", `/v1/templates/${id(templateId)}`, { body: params });
+  }
+
+  /** Publishes the draft: emails sent from then on use it. */
+  publish(templateId: string): Promise<Template> {
+    return this.request("POST", `/v1/templates/${id(templateId)}/publish`);
+  }
+
+  /** Copies the draft into a new draft template named "<name> (copy)". */
+  duplicate(templateId: string): Promise<Template> {
+    return this.request("POST", `/v1/templates/${id(templateId)}/duplicate`);
   }
 
   delete(templateId: string): Promise<Deleted> {
