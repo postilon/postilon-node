@@ -64,15 +64,18 @@ export interface SendEmailParams {
   to: string | string[];
   cc?: string | string[];
   bcc?: string | string[];
-  /** Required unless `template_id` is set. */
+  /** Required unless a template is set. */
   subject?: string;
   html?: string;
   text?: string;
-  reply_to?: string;
+  /** One address or a list of up to 10. */
+  reply_to?: string | string[];
   /** Renders the template's published version. */
   template_id?: string;
   /** Values for `{{ variable }}` placeholders, as strings or numbers. */
   variables?: Record<string, string | number>;
+  /** Resend's form of `template_id` and `variables`; give one form or the other. */
+  template?: TemplateRef;
   attachments?: Attachment[];
   /** Extra email headers, such as `{ "X-Entity-Ref-ID": "order-123" }`. */
   headers?: Record<string, string>;
@@ -83,6 +86,12 @@ export interface SendEmailParams {
   stream?: string;
   /** `false` deletes the content right after sending instead of after 30 days. Default `true`. */
   store_content?: boolean;
+}
+
+/** A template to send with, as Resend's `template`: a Postilon template ID and its variables. */
+export interface TemplateRef {
+  id: string;
+  variables?: Record<string, string | number>;
 }
 
 export interface SendEmailOptions {
@@ -107,10 +116,14 @@ export interface SendEmailResponse {
 
 export interface SendBatchParams {
   from: string;
+  /** One address or a list of up to 10, for every email. */
+  reply_to?: string | string[];
   subject?: string;
   html?: string;
   text?: string;
   template_id?: string;
+  /** Resend's form of `template_id`; the variables go on each item of `batch`. */
+  template?: { id: string };
   /** The sending stream for the whole batch. Left out: the API key's stream, else `transactional`. */
   stream?: string;
   /** 1 to 100 emails, each with its own recipient, variables and optional send time. */
@@ -1050,7 +1063,8 @@ export interface UpdateBroadcastParams {
   name?: string;
   /** On a verified domain, such as `Acme <news@acme.com>`. */
   from?: string;
-  reply_to?: string;
+  /** One address or a list of up to 10; read back as one string joined with `, `. */
+  reply_to?: string | string[];
   subject?: string;
   preview_text?: string;
   /** Required to send. */

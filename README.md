@@ -29,7 +29,7 @@ const email = await postilon.emails.send({
 // { id: "msg_…", status: "queued", … }
 ```
 
-`send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to`, `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables` (strings or numbers), `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
+`send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to` (one address or a list), `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables` (strings or numbers) or, as in Resend, `template: { id, variables }`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
 The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel` and `exportCsv`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
 
