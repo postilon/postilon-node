@@ -77,7 +77,7 @@ export interface SendEmailParams {
   /** Extra email headers, such as `{ "X-Entity-Ref-ID": "order-123" }`. */
   headers?: Record<string, string>;
   tags?: Tag[];
-  /** When to send: an RFC 3339 time such as `2026-11-01T09:00:00Z`, or a phrase such as `in 1 hour`. */
+  /** When to send: an RFC 3339 time such as `2026-11-01T09:00:00Z`, or a phrase such as `in 1 hour` or `tomorrow at 9am`. */
   scheduled_at?: string;
   /** The sending stream. Left out: the API key's stream, else `transactional`. */
   stream?: string;
@@ -113,14 +113,19 @@ export interface SendBatchParams {
   template_id?: string;
   /** The sending stream for the whole batch. Left out: the API key's stream, else `transactional`. */
   stream?: string;
-  /** 1 to 100 emails, each with its own recipient and variables. */
-  batch: Array<{ to: string; variables?: Record<string, string | number> }>;
+  /** 1 to 100 emails, each with its own recipient, variables and optional send time. */
+  batch: Array<{
+    to: string;
+    variables?: Record<string, string | number>;
+    /** When to send this email: an RFC 3339 time, or a phrase such as `in 1 hour` or `tomorrow at 9am`. */
+    scheduled_at?: string;
+  }>;
 }
 
 export interface SendBatchResponse {
   object: "batch_result";
   count: number;
-  data: Array<{ id: string; to: string; status: "queued" }>;
+  data: Array<{ id: string; to: string; status: "queued" | "scheduled" }>;
 }
 
 export interface ListEmailsParams extends ListParams {
@@ -295,6 +300,11 @@ export interface CreateTemplateParams {
    * `type` defaults to `string` and `fallback_value` to none.
    */
   variables?: Array<string | { key: string; type?: TemplateVariable["type"]; fallback_value?: string | number | null }>;
+  /**
+   * The dashboard's visual editor's blocks and theme, as `Template.design` returns them. On update, a new
+   * `html_template` without `design`, or `design: null`, makes it an HTML template.
+   */
+  design?: Record<string, unknown> | null;
 }
 
 /** Changes the draft. Fields left out (or empty) keep their current value; `variables` replaces the list (`[]` clears it). */

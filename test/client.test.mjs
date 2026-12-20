@@ -114,6 +114,7 @@ describe("requests", () => {
   // [description, call, method, path, body]
   const routes = [
     ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }],
+    ["emails.sendBatch scheduled", (p) => p.emails.sendBatch({ from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }],
     ["emails.get", (p) => p.emails.get("msg_1"), "GET", "/v1/emails/msg_1"],
     ["emails.cancel", (p) => p.emails.cancel("msg_1"), "POST", "/v1/emails/msg_1/cancel"],
     ["emails.update", (p) => p.emails.update("msg_1", { scheduled_at: "2026-11-02T09:00:00Z" }), "PATCH", "/v1/emails/msg_1", { scheduled_at: "2026-11-02T09:00:00Z" }],
@@ -127,6 +128,8 @@ describe("requests", () => {
     ["templates.list", (p) => p.templates.list({ limit: 5 }), "GET", "/v1/templates?limit=5"],
     ["templates.get", (p) => p.templates.get("tmpl_1"), "GET", "/v1/templates/tmpl_1"],
     ["templates.update", (p) => p.templates.update("tmpl_1", { html_template: "<p/>" }), "PATCH", "/v1/templates/tmpl_1", { html_template: "<p/>" }],
+    ["templates.create design", (p) => p.templates.create({ name: "Welcome", html_template: "<p/>", design: { version: 1, blocks: [] } }), "POST", "/v1/templates", { name: "Welcome", html_template: "<p/>", design: { version: 1, blocks: [] } }],
+    ["templates.update design null", (p) => p.templates.update("tmpl_1", { design: null }), "PATCH", "/v1/templates/tmpl_1", { design: null }],
     ["templates.update variables", (p) => p.templates.update("tmpl_1", { variables: ["name", { key: "total", type: "number", fallback_value: 0 }] }), "PATCH", "/v1/templates/tmpl_1", { variables: ["name", { key: "total", type: "number", fallback_value: 0 }] }],
     ["templates.publish", (p) => p.templates.publish("tmpl_1"), "POST", "/v1/templates/tmpl_1/publish"],
     ["templates.duplicate", (p) => p.templates.duplicate("tmpl_1"), "POST", "/v1/templates/tmpl_1/duplicate"],
