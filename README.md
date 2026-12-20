@@ -31,7 +31,7 @@ const email = await postilon.emails.send({
 
 `send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to`, `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
-The client also covers `emails.sendBatch`, `get`, `list` and `cancel`, and `domains`, `templates`, `files`, `suppressions`, `webhooks`, `inbound` and `streams`.
+The client also covers `emails.sendBatch`, `get`, `list` and `cancel`; `domains` (with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; and `inboxes`.
 
 ## Streams
 
@@ -124,13 +124,77 @@ app.post("/webhooks/postilon", express.raw({ type: "application/json" }), (req, 
 
 `postilon.webhooks.verifySignature(...)` is the same function. Answer with a `2xx` within 8 seconds and do slow work afterwards. Events can arrive more than once and out of order, so use the event `id` to ignore duplicates. See [Webhooks](https://postilon.com/docs/webhooks).
 
+## Contacts and broadcasts
+
+Contacts, [properties, segments and topics](https://postilon.com/docs/audience) choose who a [broadcast](https://postilon.com/docs/broadcasts) goes to. Get, change or delete a contact by its ID or email address:
+
+```ts
+const segment = await postilon.segments.create({ name: "Customers" });
+await postilon.contactProperties.create({ key: "plan", type: "string", fallback_value: "free" });
+
+await postilon.contacts.create({ email: "jane@example.com", first_name: "Jane", properties: { plan: "pro" }, segments: [{ id: segment.id }] });
+await postilon.contacts.update("jane@example.com", { properties: { plan: null } }); // null removes a value
+
+// A CSV with a header row: its text, bytes or a Blob. All or nothing.
+const result = await postilon.contacts.import({ file: csvText, column_map: { email: "Email", first_name: "First name" } });
+// { created, updated, skipped, invalid, suppressed, … }
+```
+
+A broadcast starts as a draft. `send` sends it now, or at `scheduled_at` (up to 30 days ahead); `test` sends it to up to 5 addresses first:
+
+```ts
+const broadcast = await postilon.broadcasts.create({
+  name: "December news",
+  from: "Acme <news@acme.com>",
+  subject: 'What is new, {{ contact.first_name | "friend" }}',
+  segment_id: segment.id,
+  html: '<p>Hi!</p><p><a href="{{ unsubscribe_url }}">Unsubscribe</a></p>',
+});
+await postilon.broadcasts.test(broadcast.id, { to: ["you@acme.com"] });
+await postilon.broadcasts.send(broadcast.id, { scheduled_at: "2026-12-24T09:00:00+07:00" });
+```
+
+`broadcasts` also has `list`, `get` (with `stats` once sent), `update`, `delete`, `cancel`, `duplicate` and `listRecipients`. A scheduled broadcast that the plan no longer allows when its time comes goes back to draft with `status_reason`. `postilon.marketing.usage()` reports contacts and emails against the plan, and `marketing.updateSettings({ postal_address })` sets the address every broadcast shows.
+
+## Automations and events
+
+An [automation](https://postilon.com/docs/automations) sends marketing email when something happens to a contact. Send the custom event from your app; an idempotency key, such as your own record's ID, makes a retry start no new runs:
+
+```ts
+await postilon.events.send(
+  { event: "user.created", email: "steve@example.com", payload: { plan: "pro" } },
+  { idempotencyKey: "signup-usr_123" },
+);
+// { object: "event", event: "user.created", runs_started: 1 }
+```
+
+Name the contact with `email` or `contact_id`, not both. `automations` has `create`, `list`, `get`, `update`, `delete`, `activate`, `pause`, `listRuns`, `getRun` and `cancelRun`; `events` has `create`, `list`, `get`, `update` (its `schema`) and `delete`.
+
+## Inboxes
+
+An [inbox](https://postilon.com/docs/inboxes) keeps the mail to one address on an inbound domain in threads. Name an inbox by its ID or address. Sending needs a live key, and takes an idempotency key like `emails.send`:
+
+```ts
+const inbox = await postilon.inboxes.create({ email_address: "support@reply.acme.com", name: "Support", from_name: "Acme Support" });
+
+const threads = await postilon.inboxes.listThreads(inbox.id, { folders: ["inbox"], read: false });
+for (const thread of threads.data) {
+  const messages = await postilon.inboxes.listThreadEmails(inbox.id, thread.id);
+  const last = messages.data.at(-1)!;
+  await postilon.inboxes.reply(inbox.id, thread.id, last.id, { text: "Thanks, we are on it." }, { idempotencyKey: `reply-${last.id}` });
+  await postilon.inboxes.updateThread(inbox.id, thread.id, { read: true, folder: "archive" });
+}
+```
+
+`inboxes.send(inbox, { to, subject, html })` starts a new thread. Threads can also be searched (`searchThreads` with `query`), labelled (`addThreadLabels`, `setThreadLabels`, `removeThreadLabel`, and `createLabel`, `listLabels`, `updateLabel`, `deleteLabel`) and moved to the trash (`deleteThread`).
+
 ## Receive email
 
 Turn on inbound for a verified domain (or a subdomain of it), and add the MX record it returns:
 
 ```ts
 const domain = await postilon.domains.update("dom_…", { inbound_domain: "reply.acme.com" });
-// domain.inbound_record: { type: "MX", name: "reply.acme.com", value: "inbound.postilon.com", priority: 10, … }
+// domain.inbound_record: { type: "MX", name: "reply.acme.com", value: "inbound-smtp.us-east-1.amazonaws.com", priority: 10, … }
 ```
 
 Each message then reaches your webhooks as `email.received`, with its text and HTML (up to 256 KB), attachment list, SPF, DKIM and DMARC results and a `spam` flag. Narrow on `event.type === "email.received"` to get `event.data` typed. Read received email with `postilon.inbound.list`, `get`, `attachment(id, index)` (a `Uint8Array`) and `raw(id)` (the message as received). See [Inbound email](https://postilon.com/docs/inbound).

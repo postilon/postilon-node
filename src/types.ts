@@ -80,6 +80,8 @@ export interface SendEmailParams {
   scheduled_at?: string;
   /** The sending stream. Left out: the API key's stream, else `transactional`. */
   stream?: string;
+  /** `false` deletes the content right after sending instead of after 30 days. Default `true`. */
+  store_content?: boolean;
 }
 
 export interface SendEmailOptions {
@@ -149,7 +151,7 @@ export interface Email {
   bcc?: string[];
   reply_to?: string;
   subject: string;
-  /** The content is deleted 30 days after the email was created; `content_purged_at` then says when. */
+  /** The content is deleted 30 days after the email was created, or right after sending with `store_content: false`; `content_purged_at` then says when. */
   html?: string;
   text?: string;
   attachments?: Attachment[];
@@ -158,6 +160,8 @@ export interface Email {
   template_id?: string;
   tags?: Tag[];
   status: EmailStatus;
+  /** The `Message-ID` header recipients see, once sent. */
+  message_id?: string;
   environment: "live" | "test";
   transport: "rest_api" | "rest_api_batch" | "smtp_relay";
   source: "api" | "smtp";
@@ -202,6 +206,8 @@ export interface Domain {
   inbound_domain: string;
   /** The MX record the inbound domain needs; on a single domain while inbound is on. */
   inbound_record?: DnsRecord;
+  /** Who hosts its DNS, such as `Cloudflare` or `Route 53`, detected from its NS records; empty until detected. */
+  dns_provider: string;
   verified_at?: string;
   created_at: string;
 }
@@ -272,7 +278,8 @@ export interface FileObject {
   filename: string;
   content_type: string;
   size_bytes: number;
-  expires_at: string;
+  /** @deprecated Files do not expire; they stay until deleted. */
+  expires_at?: string;
   created_at: string;
 }
 
@@ -347,6 +354,8 @@ export interface InboundEmail {
   subject: string;
   message_id: string;
   in_reply_to: string;
+  /** Your email this one answers, when Postilon sent it. */
+  in_reply_to_email_id?: string;
   references: string;
   text: string;
   html: string;
@@ -467,6 +476,7 @@ export interface InboundWebhookEvent {
     subject: string;
     message_id: string;
     in_reply_to: string;
+    in_reply_to_email_id?: string;
     /** Empty, with `body_truncated`, when text and HTML together exceed 256 KB. */
     text: string;
     html: string;
@@ -486,3 +496,694 @@ export interface TestWebhookEvent {
   workspace_id: string;
   data: { message: string; status: string };
 }
+
+// Domain tracking
+
+/** A domain's tracking subdomain, such as `links.acme.com` (https://postilon.com/docs/domains#custom-tracking-domain). */
+export interface TrackingDomain {
+  domain_id: string;
+  hostname: string;
+  /** `active` once the CNAME is visible and the certificate issued; until then emails use `track.postilon.com`. */
+  status: "pending" | "active" | "failed";
+  error?: string;
+  /** The CNAME to add at your DNS provider, without a proxy. */
+  record: Pick<DnsRecord, "type" | "name" | "value" | "required">;
+  /** Whether custom tracking domains can be set up now. */
+  available: boolean;
+  checked_at: string | null;
+  created_at: string;
+}
+
+/** `domains.getTracking` answers this when the domain has no tracking subdomain. */
+export interface NoTrackingDomain {
+  hostname: null;
+  available: boolean;
+}
+
+export interface SetTrackingDomainParams {
+  /** One label, such as `links` for `links.acme.com`. */
+  subdomain: string;
+}
+
+// Analytics
+
+export interface AnalyticsParams {
+  /** The last N days, default 30, at most 366. Ignored with `from` and `to`. */
+  days?: number;
+  /** `YYYY-MM-DD`, with `to`. */
+  from?: string;
+  /** `YYYY-MM-DD`, with `from`. */
+  to?: string;
+  /** An IANA time zone for the days, default `UTC`. */
+  tz?: string;
+  status?: EmailStatus;
+  source?: "api" | "smtp";
+  stream?: string;
+  /** The sender's domain, such as `acme.com`. */
+  domain?: string;
+}
+
+export interface AnalyticsCounts {
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+}
+
+export interface Analytics {
+  from: string;
+  to: string;
+  tz: string;
+  /** One entry per day. */
+  series: Array<AnalyticsCounts & { date: string }>;
+  totals: AnalyticsCounts;
+  /** In percent: delivery, bounce and complaint of emails sent; open and click of emails delivered. */
+  rates: { delivery_rate: number; open_rate: number; click_rate: number; bounce_rate: number; complaint_rate: number };
+  /** Per sender domain, most emails first; `rates` in percent of `emails`. */
+  domains: Array<{
+    domain: string;
+    emails: number;
+    delivered: number;
+    bounced: number;
+    opened: number;
+    complained: number;
+    rates: { delivered: number; bounced: number; opened: number; complained: number };
+  }>;
+  bounces: { permanent: number; transient: number; undetermined: number; suppressed: number };
+}
+
+// Audience
+
+/** A property value: its type is the property's `type`. */
+export type PropertyValue = string | number | boolean;
+
+export type Subscription = "opt_in" | "opt_out";
+
+export interface TopicChoice {
+  id: string;
+  subscription: Subscription;
+}
+
+export interface Contact {
+  id: string;
+  /** Lower case; it cannot change. */
+  email: string;
+  first_name: string;
+  last_name: string;
+  /** True stops every broadcast to the contact. */
+  unsubscribed: boolean;
+  properties: Record<string, PropertyValue>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateContactParams {
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  unsubscribed?: boolean;
+  /** Values for properties defined with `contactProperties.create`. */
+  properties?: Record<string, PropertyValue>;
+  segments?: Array<{ id: string }>;
+  topics?: TopicChoice[];
+}
+
+/** Only the fields given change. `properties` are merged; a `null` value removes one. */
+export interface UpdateContactParams {
+  first_name?: string;
+  last_name?: string;
+  unsubscribed?: boolean;
+  properties?: Record<string, PropertyValue | null>;
+  /** Segments to add the contact to. */
+  segments?: Array<{ id: string }>;
+  topics?: TopicChoice[];
+}
+
+export interface ListContactsParams extends ListParams {
+  /** Searches the address and names. */
+  q?: string;
+  /** Only the contacts in this segment. */
+  segment_id?: string;
+}
+
+export interface ContactSegmentMembership {
+  /** The contact's ID or address, as given. */
+  contact: string;
+  segment_id: string;
+  /** True after adding, false after removing. */
+  member: boolean;
+}
+
+/** A contact's subscription to one topic. */
+export interface ContactTopic {
+  id: string;
+  name: string;
+  description: string;
+  subscription: Subscription;
+}
+
+export interface UpdateContactTopicsParams {
+  topics: TopicChoice[];
+}
+
+/** Which CSV column holds each field, by the column's name in the header row. */
+export interface ContactColumnMap {
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  unsubscribed?: string;
+  /** Property key → column name (or `{ column }`). */
+  properties?: Record<string, string | { column: string }>;
+}
+
+export interface ImportContactsParams {
+  /** The CSV, with a header row: its text, bytes or a `Blob`. Up to 20 MB. */
+  file: string | Uint8Array | Blob;
+  /** Defaults to `contacts.csv`. */
+  filename?: string;
+  /** Without it, columns named `email`, `first_name`, `last_name`, `unsubscribed` or a property key are used. */
+  column_map?: ContactColumnMap;
+  /** `upsert` (the default) updates existing contacts; `skip` leaves them. */
+  on_conflict?: "upsert" | "skip";
+  /** Segments to add every imported contact to. */
+  segments?: Array<{ id: string }>;
+  topics?: TopicChoice[];
+}
+
+/** An import is all or nothing. */
+export interface ContactImport {
+  id: string;
+  filename: string;
+  status: "completed";
+  rows: number;
+  created: number;
+  updated: number;
+  /** Repeats in the file, and existing contacts with `on_conflict: "skip"`. */
+  skipped: number;
+  /** Rows without a valid address or with a value of the wrong type. */
+  invalid: number;
+  /** Addresses that bounced, complained or unsubscribed. */
+  suppressed: number;
+  created_at: string;
+}
+
+export interface ContactProperty {
+  id: string;
+  /** 1 to 50 letters, digits or underscores. */
+  key: string;
+  type: "string" | "number" | "boolean";
+  /** Used in broadcasts when a contact has no value. */
+  fallback_value: PropertyValue | null;
+  created_at: string;
+}
+
+export interface CreateContactPropertyParams {
+  key: string;
+  type: ContactProperty["type"];
+  fallback_value?: PropertyValue | null;
+}
+
+export interface UpdateContactPropertyParams {
+  fallback_value: PropertyValue | null;
+}
+
+export interface Segment {
+  id: string;
+  name: string;
+  contact_count: number;
+  created_at: string;
+}
+
+export interface SegmentParams {
+  /** 1 to 100 characters. */
+  name: string;
+}
+
+export interface ListSegmentContactsParams extends ListParams {
+  q?: string;
+}
+
+export interface Topic {
+  id: string;
+  name: string;
+  description: string;
+  /** Cannot change once created. */
+  default_subscription: Subscription;
+  /** `public` topics show on every contact's preference page; `private` ones only to contacts who receive them. */
+  visibility: "public" | "private";
+  created_at: string;
+}
+
+export interface CreateTopicParams {
+  /** 1 to 50 characters. */
+  name: string;
+  description?: string;
+  default_subscription: Subscription;
+  /** Defaults to `private`. */
+  visibility?: Topic["visibility"];
+}
+
+export interface UpdateTopicParams {
+  name?: string;
+  description?: string;
+  visibility?: Topic["visibility"];
+}
+
+export interface MarketingUsage {
+  contacts: number;
+  /** `-1` for no limit. */
+  contacts_limit: number;
+  segments: number;
+  segments_limit: number;
+  unsubscribed: number;
+  properties: number;
+  topics: number;
+  /** Broadcast and automation emails this calendar month (UTC). */
+  emails_this_month: number;
+  emails_limit: number;
+  automation_runs_this_month: number;
+  /** Sending broadcasts needs a card on file. */
+  card_saved: boolean;
+  /** `free`, or a paid plan such as `contacts_5000`. */
+  plan: string;
+  /** Whether broadcasts can be sent at all. */
+  available: boolean;
+}
+
+export interface MarketingSettings {
+  /** The postal address every broadcast shows; at most 300 characters. */
+  postal_address: string;
+}
+
+// Broadcasts
+
+export interface Broadcast {
+  id: string;
+  name: string;
+  from: string;
+  reply_to: string;
+  subject: string;
+  preview_text: string;
+  segment_id: string;
+  topic_id: string;
+  /** `html`, `text` and `design` are empty in lists. */
+  html: string;
+  text: string;
+  /** The dashboard's visual editor's blocks and theme; `null` for HTML written by hand. */
+  design: Record<string, unknown> | null;
+  status: "draft" | "scheduled" | "sending" | "sent" | "canceled";
+  /** Why a scheduled broadcast went back to draft unsent; empty otherwise. */
+  status_reason: "" | "card_required" | "contacts_over_limit" | "marketing_limit_reached" | (string & {});
+  scheduled_at: string | null;
+  sent_at: string | null;
+  recipients: number;
+  created_at: string;
+  updated_at: string;
+  /** On `broadcasts.get` once sent. */
+  stats?: {
+    recipients: number;
+    delivered: number;
+    opened: number;
+    clicked: number;
+    bounced: number;
+    complained: number;
+    unsubscribed: number;
+    failed: number;
+    canceled: number;
+  };
+}
+
+/** Fields left out keep their value. `html` must link to `{{ unsubscribe_url }}` before sending. */
+export interface UpdateBroadcastParams {
+  name?: string;
+  /** On a verified domain, such as `Acme <news@acme.com>`. */
+  from?: string;
+  reply_to?: string;
+  subject?: string;
+  preview_text?: string;
+  /** Required to send. */
+  segment_id?: string;
+  /** Only contacts subscribed to this topic get it. */
+  topic_id?: string;
+  html?: string;
+  text?: string;
+  /** `null` removes the visual editor's design. */
+  design?: Record<string, unknown> | null;
+}
+
+export interface CreateBroadcastParams extends UpdateBroadcastParams {
+  /** Send at once (or at `scheduled_at`) instead of keeping a draft. */
+  send?: boolean;
+  /** With `send`: an RFC 3339 time up to 30 days ahead. */
+  scheduled_at?: string;
+}
+
+export interface SendBroadcastParams {
+  /** An RFC 3339 time up to 30 days ahead; left out, it is sent now. */
+  scheduled_at?: string;
+}
+
+export interface CancelBroadcastResponse {
+  broadcast: Broadcast;
+  /** Queued emails of a sent broadcast that were stopped. */
+  canceled_emails: number;
+}
+
+export interface TestBroadcastParams {
+  /** 1 to 5 addresses. */
+  to: string[];
+}
+
+export interface TestBroadcastResponse {
+  sent: number;
+  email_ids: string[];
+}
+
+export interface BroadcastRecipient {
+  email_id: string;
+  to: string;
+  status: EmailStatus;
+  sent_at: string | null;
+}
+
+export interface ListBroadcastRecipientsParams extends ListParams {
+  status?: EmailStatus;
+}
+
+// Automations
+
+export interface AutomationTrigger {
+  /** Empty on a draft without a trigger. */
+  type: "event" | "segment" | "property" | "";
+  /** For `event`, such as `user.created`. */
+  event_name?: string;
+  /** For `segment`. */
+  segment_id?: string;
+  /** For `property`: a contact property's key. */
+  property?: string;
+}
+
+export interface SendEmailStepConfig {
+  from: string;
+  reply_to?: string;
+  subject: string;
+  preview_text?: string;
+  html?: string;
+  text?: string;
+  /** Only send if the contact receives this topic. */
+  topic_id?: string;
+}
+
+export type ConditionOperator =
+  | "eq"
+  | "neq"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "contains"
+  | "starts_with"
+  | "ends_with"
+  | "exists"
+  | "is_empty";
+
+export type AutomationCondition =
+  | {
+      type: "rule";
+      /** Such as `event.plan`, `contact.plan`, `segment.<id>` or `topic.<id>`. */
+      field: string;
+      operator: ConditionOperator;
+      /** A fixed value, or `{ var: "event.order_id" }`. Not for `exists` and `is_empty`. */
+      value?: unknown;
+    }
+  | { type: "and" | "or"; rules: AutomationCondition[] };
+
+export type AutomationStep =
+  | { key: string; type: "send_email"; config: SendEmailStepConfig }
+  /** `duration` such as `"3 days"`, at most 30 days. */
+  | { key: string; type: "delay"; config: { duration: string } }
+  /** The run goes on when the condition matches, and ends when it does not. */
+  | { key: string; type: "condition"; config: AutomationCondition };
+
+export interface Automation {
+  id: string;
+  name: string;
+  status: "draft" | "active" | "paused";
+  trigger: AutomationTrigger;
+  /** In lists, each step's `config` is empty. */
+  steps: AutomationStep[];
+  activated_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /** On `automations.get`. */
+  stats?: {
+    runs: number;
+    running: number;
+    completed: number;
+    failed: number;
+    cancelled: number;
+    skipped: number;
+    quota_exceeded: number;
+    emails: number;
+  };
+}
+
+/** A draft or paused automation can change everything; an active one only its `name`. */
+export interface UpdateAutomationParams {
+  name?: string;
+  trigger?: AutomationTrigger;
+  steps?: AutomationStep[];
+}
+
+export interface CreateAutomationParams extends UpdateAutomationParams {
+  /** `active` checks and activates it at once; default `draft`. */
+  status?: "draft" | "active";
+}
+
+export interface ListAutomationsParams extends ListParams {
+  status?: Automation["status"];
+}
+
+export type AutomationRunStatus = "running" | "completed" | "failed" | "cancelled" | "skipped" | "quota_exceeded";
+
+export interface AutomationRun {
+  id: string;
+  automation_id: string;
+  contact_id: string;
+  email: string;
+  status: AutomationRunStatus;
+  /** Such as `contact_deleted`, `marketing_limit_reached` or `card_required`. */
+  status_reason?: string;
+  /** The key of the step it is at. */
+  current_step: string;
+  /** The triggering event's payload. */
+  payload: Record<string, unknown> | null;
+  /** The steps it went through. */
+  steps: Array<{
+    key: string;
+    type: AutomationStep["type"];
+    status: "completed" | "skipped" | "waiting" | "failed";
+    reason?: string;
+    /** The email a `send_email` step sent. */
+    email_id?: string;
+    started_at: string;
+    completed_at: string | null;
+  }>;
+  next_run_at: string | null;
+  started_at: string;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface ListAutomationRunsParams extends ListParams {
+  /** One status or several. */
+  status?: AutomationRunStatus | AutomationRunStatus[];
+}
+
+// Custom events
+
+export type EventFieldType = "string" | "number" | "boolean" | "date";
+
+export interface CustomEvent {
+  id: string;
+  name: string;
+  /** A payload that does not match is refused with `422`. */
+  schema: Record<string, EventFieldType> | null;
+  received_30d: number;
+  last_received_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateEventParams {
+  /** Up to 100 letters, digits, `.`, `:`, `-` or `_`, such as `user.created`. */
+  name: string;
+  schema?: Record<string, EventFieldType>;
+}
+
+export interface UpdateEventParams {
+  /** Replaces the schema; `null` removes it. */
+  schema: Record<string, EventFieldType> | null;
+}
+
+/** Name the contact with `email` or `contact_id`, not both. */
+export type SendEventParams = { event: string; payload?: Record<string, unknown> } & (
+  | { email: string; contact_id?: never }
+  | { contact_id: string; email?: never }
+);
+
+export interface SendEventOptions {
+  /**
+   * Sent as the `Idempotency-Key` header: for 24 hours, the same key for the same event and
+   * contact starts no more runs.
+   */
+  idempotencyKey?: string;
+}
+
+export interface SendEventResponse {
+  object: "event";
+  event: string;
+  runs_started: number;
+}
+
+// Inboxes
+
+export type InboxFolder = "inbox" | "sent" | "archive" | "spam" | "trash";
+
+export interface Inbox {
+  object: "inbox";
+  id: string;
+  domain_id: string;
+  email_address: string;
+  name: string;
+  /** The name recipients see on email the inbox sends. */
+  from_name: string;
+  /** False when the address is no longer on an inbound domain. */
+  receiving: boolean;
+  /** Threads in `inbox` with an unread message. */
+  unread: number;
+  last_received: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateInboxParams {
+  /** On one of your inbound domains. */
+  email_address: string;
+  /** Defaults to the address. */
+  name?: string;
+  from_name?: string;
+}
+
+export interface UpdateInboxParams {
+  name?: string;
+  /** `""` removes it. */
+  from_name?: string;
+}
+
+export interface InboxLabel {
+  id: string;
+  name: string;
+  /** `#RRGGBB`. */
+  color: string;
+  created_at: string;
+}
+
+export interface InboxThread {
+  object: "inbox_thread";
+  id: string;
+  inbox_id: string;
+  subject: string;
+  folder: InboxFolder;
+  labels: InboxLabel[];
+  read: boolean;
+  /** From the latest message. */
+  from: string;
+  to: string[];
+  email_count: number;
+  unread_count: number;
+  has_attachment: boolean;
+  snippet: string;
+  /** The latest message's time. */
+  received_at: string;
+  created_at: string;
+}
+
+export interface ListThreadsParams extends ListParams {
+  /** Default `inbox`, or `inbox`, `archive` and `sent` with `labels`. */
+  folders?: InboxFolder | InboxFolder[];
+  /** Label IDs; a thread with any of them matches. */
+  labels?: string | string[];
+  read?: boolean;
+  q?: string;
+}
+
+export interface SearchThreadsParams extends Omit<ListThreadsParams, "q"> {
+  /** Matches the subject, the addresses and the text of the messages. */
+  query: string;
+}
+
+export interface UpdateThreadParams {
+  read?: boolean;
+  /** `sent` is set by Postilon only. */
+  folder?: Exclude<InboxFolder, "sent">;
+}
+
+/** A message in a thread: received (`inb_…`) or sent (`msg_…`). */
+export interface InboxMessage {
+  id: string;
+  thread_id: string;
+  direction: "inbound" | "outbound";
+  from: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  reply_to: string[];
+  subject: string;
+  message_id: string;
+  html: string;
+  text: string;
+  /** Download a received one with `inbound.attachment(id, index)`. */
+  attachments: Array<{ index: number; filename: string; content_type: string; size?: number }>;
+  read: boolean;
+  /** A sent message's delivery status. */
+  status?: EmailStatus;
+  content_purged_at?: string;
+  received_at: string;
+}
+
+export interface SendInboxEmailParams {
+  to: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  subject: string;
+  html?: string;
+  text?: string;
+  attachments?: Attachment[];
+}
+
+export interface ReplyInboxEmailParams {
+  html?: string;
+  text?: string;
+  /** Defaults to `Re:` and the thread's subject. */
+  subject?: string;
+  cc?: string | string[];
+  bcc?: string | string[];
+  /** Also copy the message's other recipients. */
+  reply_all?: boolean;
+  attachments?: Attachment[];
+}
+
+export interface InboxEmailResponse extends SendEmailResponse {
+  thread_id: string;
+}
+
+export interface CreateLabelParams {
+  name: string;
+  /** `#RRGGBB`; picked for you when left out. */
+  color?: string;
+}
+
+export type UpdateLabelParams = Partial<CreateLabelParams>;

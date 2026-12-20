@@ -1,6 +1,27 @@
 import { errorFromResponse } from "./errors.js";
 import { verifyWebhookSignature, type VerifySignatureOptions } from "./signature.js";
 import type {
+  Analytics,
+  AnalyticsParams,
+  Automation,
+  AutomationRun,
+  Broadcast,
+  BroadcastRecipient,
+  CancelBroadcastResponse,
+  Contact,
+  ContactImport,
+  ContactProperty,
+  ContactSegmentMembership,
+  ContactTopic,
+  CreateAutomationParams,
+  CreateBroadcastParams,
+  CreateContactParams,
+  CreateContactPropertyParams,
+  CreateEventParams,
+  CreateInboxParams,
+  CreateLabelParams,
+  CreateTopicParams,
+  CustomEvent,
   CreateDomainParams,
   CreateStreamParams,
   CreateSuppressionParams,
@@ -11,23 +32,62 @@ import type {
   DomainVerification,
   Email,
   FileObject,
+  ImportContactsParams,
   InboundEmail,
+  Inbox,
+  InboxEmailResponse,
+  InboxLabel,
+  InboxMessage,
+  InboxThread,
   List,
+  ListAutomationRunsParams,
+  ListAutomationsParams,
+  ListBroadcastRecipientsParams,
+  ListContactsParams,
   ListEmailsParams,
   ListInboundParams,
   ListParams,
+  ListSegmentContactsParams,
+  ListThreadsParams,
   ListWebhookDeliveriesParams,
+  MarketingSettings,
+  MarketingUsage,
+  NoTrackingDomain,
+  ReplyInboxEmailParams,
+  SearchThreadsParams,
+  Segment,
+  SegmentParams,
   SendBatchParams,
   SendBatchResponse,
+  SendBroadcastParams,
   SendEmailOptions,
   SendEmailParams,
   SendEmailResponse,
+  SendEventOptions,
+  SendEventParams,
+  SendEventResponse,
+  SendInboxEmailParams,
+  SetTrackingDomainParams,
   Stream,
   Suppression,
   Template,
+  TestBroadcastParams,
+  TestBroadcastResponse,
+  Topic,
+  TrackingDomain,
+  UpdateAutomationParams,
+  UpdateBroadcastParams,
+  UpdateContactParams,
+  UpdateContactPropertyParams,
+  UpdateContactTopicsParams,
   UpdateDomainParams,
+  UpdateEventParams,
+  UpdateInboxParams,
+  UpdateLabelParams,
   UpdateStreamParams,
   UpdateTemplateParams,
+  UpdateThreadParams,
+  UpdateTopicParams,
   UpdateWebhookParams,
   UploadFileParams,
   Webhook,
@@ -40,7 +100,7 @@ export interface PostilonOptions {
   baseUrl?: string;
 }
 
-type Query = Record<string, string | number | undefined>;
+type Query = Record<string, string | number | boolean | undefined>;
 
 interface RequestOptions {
   query?: Query;
@@ -53,6 +113,8 @@ interface RequestOptions {
 type RequestFn = <T>(method: string, path: string, options?: RequestOptions) => Promise<T>;
 
 const id = (value: string) => encodeURIComponent(value);
+/** A list sent as one comma-separated query value. */
+const csv = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join(",") : value);
 
 /**
  * Client for the Postilon API. Every method resolves with the parsed JSON response, and
@@ -72,6 +134,16 @@ export class Postilon {
   readonly webhooks: Webhooks;
   readonly inbound: Inbound;
   readonly streams: Streams;
+  readonly analytics: AnalyticsResource;
+  readonly contacts: Contacts;
+  readonly contactProperties: ContactProperties;
+  readonly segments: Segments;
+  readonly topics: Topics;
+  readonly marketing: Marketing;
+  readonly broadcasts: Broadcasts;
+  readonly automations: Automations;
+  readonly events: Events;
+  readonly inboxes: Inboxes;
 
   /** @param apiKey A `ps_live_…` or `ps_test_…` key. */
   constructor(apiKey: string, options: PostilonOptions = {}) {
@@ -87,13 +159,15 @@ export class Postilon {
         Authorization: `Bearer ${apiKey}`,
         Accept: "application/json",
       };
-      if (body !== undefined) headers["Content-Type"] = "application/json";
+      // FormData sets its own multipart Content-Type.
+      const form = body instanceof FormData;
+      if (body !== undefined && !form) headers["Content-Type"] = "application/json";
       if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
 
       const res = await fetch(url, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : form ? body : JSON.stringify(body),
       });
       if (res.ok && as === "bytes") return new Uint8Array(await res.arrayBuffer()) as T;
       const text = await res.text();
@@ -109,6 +183,16 @@ export class Postilon {
     this.webhooks = new Webhooks(request);
     this.inbound = new Inbound(request);
     this.streams = new Streams(request);
+    this.analytics = new AnalyticsResource(request);
+    this.contacts = new Contacts(request);
+    this.contactProperties = new ContactProperties(request);
+    this.segments = new Segments(request);
+    this.topics = new Topics(request);
+    this.marketing = new Marketing(request);
+    this.broadcasts = new Broadcasts(request);
+    this.automations = new Automations(request);
+    this.events = new Events(request);
+    this.inboxes = new Inboxes(request);
   }
 }
 
@@ -168,6 +252,26 @@ export class Domains {
 
   delete(domainId: string): Promise<Deleted> {
     return this.request("DELETE", `/v1/domains/${id(domainId)}`);
+  }
+
+  /** The domain's tracking subdomain, or `{ hostname: null }` without one. */
+  getTracking(domainId: string): Promise<TrackingDomain | NoTrackingDomain> {
+    return this.request("GET", `/v1/domains/${id(domainId)}/tracking`);
+  }
+
+  /** Sets the tracking subdomain of a verified domain; add the CNAME in `record`. */
+  setTracking(domainId: string, params: SetTrackingDomainParams): Promise<TrackingDomain> {
+    return this.request("PUT", `/v1/domains/${id(domainId)}/tracking`, { body: params });
+  }
+
+  /** Checks the tracking subdomain's CNAME and certificate again now. */
+  verifyTracking(domainId: string): Promise<TrackingDomain> {
+    return this.request("POST", `/v1/domains/${id(domainId)}/tracking/verify`);
+  }
+
+  /** New emails go back to `track.postilon.com`; tracked links in emails sent through it stop working. */
+  deleteTracking(domainId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/domains/${id(domainId)}/tracking`);
   }
 }
 
@@ -338,4 +442,442 @@ export class Streams {
   delete(name: string): Promise<Deleted> {
     return this.request("DELETE", `/v1/streams/${id(name)}`);
   }
+}
+
+/** `GET /v1/analytics`: the workspace's emails counted per day. */
+export class AnalyticsResource {
+  constructor(private readonly request: RequestFn) {}
+
+  get(params: AnalyticsParams = {}): Promise<Analytics> {
+    return this.request("GET", "/v1/analytics", { query: { ...params } });
+  }
+}
+
+/** The people broadcasts and automations go to (https://postilon.com/docs/audience). */
+export class Contacts {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: CreateContactParams): Promise<Contact> {
+    return this.request("POST", "/v1/contacts", { body: params });
+  }
+
+  list(params: ListContactsParams = {}): Promise<List<Contact>> {
+    return this.request("GET", "/v1/contacts", { query: { ...params } });
+  }
+
+  /** `contact` is the contact's ID or email address, here and below. */
+  get(contact: string): Promise<Contact> {
+    return this.request("GET", `/v1/contacts/${id(contact)}`);
+  }
+
+  update(contact: string, params: UpdateContactParams): Promise<Contact> {
+    return this.request("PATCH", `/v1/contacts/${id(contact)}`, { body: params });
+  }
+
+  delete(contact: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/contacts/${id(contact)}`);
+  }
+
+  /** The segments the contact is in. */
+  listSegments(contact: string): Promise<List<Segment>> {
+    return this.request("GET", `/v1/contacts/${id(contact)}/segments`);
+  }
+
+  addToSegment(contact: string, segmentId: string): Promise<ContactSegmentMembership> {
+    return this.request("POST", `/v1/contacts/${id(contact)}/segments/${id(segmentId)}`);
+  }
+
+  removeFromSegment(contact: string, segmentId: string): Promise<ContactSegmentMembership> {
+    return this.request("DELETE", `/v1/contacts/${id(contact)}/segments/${id(segmentId)}`);
+  }
+
+  /** The contact's subscription to every topic. */
+  listTopics(contact: string): Promise<List<ContactTopic>> {
+    return this.request("GET", `/v1/contacts/${id(contact)}/topics`);
+  }
+
+  /** Changes the topics given and answers with every topic. */
+  updateTopics(contact: string, params: UpdateContactTopicsParams): Promise<List<ContactTopic>> {
+    return this.request("PATCH", `/v1/contacts/${id(contact)}/topics`, { body: params });
+  }
+
+  /** `POST /v1/contacts/imports`: imports a CSV, all or nothing. */
+  import(params: ImportContactsParams): Promise<ContactImport> {
+    const { file, filename = "contacts.csv", column_map, on_conflict, segments, topics } = params;
+    const form = new FormData();
+    form.append("file", file instanceof Blob ? file : new Blob([file], { type: "text/csv" }), filename);
+    if (column_map) form.append("column_map", JSON.stringify(column_map));
+    if (on_conflict) form.append("on_conflict", on_conflict);
+    if (segments) form.append("segments", JSON.stringify(segments));
+    if (topics) form.append("topics", JSON.stringify(topics));
+    return this.request("POST", "/v1/contacts/imports", { body: form });
+  }
+
+  /** Recent imports. */
+  listImports(): Promise<List<ContactImport>> {
+    return this.request("GET", "/v1/contacts/imports");
+  }
+
+  getImport(importId: string): Promise<ContactImport> {
+    return this.request("GET", `/v1/contacts/imports/${id(importId)}`);
+  }
+}
+
+/** Your own contact fields, defined before contacts carry them. */
+export class ContactProperties {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: CreateContactPropertyParams): Promise<ContactProperty> {
+    return this.request("POST", "/v1/contact-properties", { body: params });
+  }
+
+  /** Every property, in one list. */
+  list(): Promise<List<ContactProperty>> {
+    return this.request("GET", "/v1/contact-properties");
+  }
+
+  get(propertyId: string): Promise<ContactProperty> {
+    return this.request("GET", `/v1/contact-properties/${id(propertyId)}`);
+  }
+
+  /** Only the fallback value can change. */
+  update(propertyId: string, params: UpdateContactPropertyParams): Promise<ContactProperty> {
+    return this.request("PATCH", `/v1/contact-properties/${id(propertyId)}`, { body: params });
+  }
+
+  /** Also removes the property's values from every contact. */
+  delete(propertyId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/contact-properties/${id(propertyId)}`);
+  }
+}
+
+/** Groups of contacts that broadcasts go to. Deleting one keeps its contacts. */
+export class Segments {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: SegmentParams): Promise<Segment> {
+    return this.request("POST", "/v1/segments", { body: params });
+  }
+
+  /** Every segment, in one list. */
+  list(): Promise<List<Segment>> {
+    return this.request("GET", "/v1/segments");
+  }
+
+  get(segmentId: string): Promise<Segment> {
+    return this.request("GET", `/v1/segments/${id(segmentId)}`);
+  }
+
+  /** Renames the segment. */
+  update(segmentId: string, params: SegmentParams): Promise<Segment> {
+    return this.request("PATCH", `/v1/segments/${id(segmentId)}`, { body: params });
+  }
+
+  delete(segmentId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/segments/${id(segmentId)}`);
+  }
+
+  listContacts(segmentId: string, params: ListSegmentContactsParams = {}): Promise<List<Contact>> {
+    return this.request("GET", `/v1/segments/${id(segmentId)}/contacts`, { query: { ...params } });
+  }
+}
+
+/** Kinds of email contacts subscribe to or leave. */
+export class Topics {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: CreateTopicParams): Promise<Topic> {
+    return this.request("POST", "/v1/topics", { body: params });
+  }
+
+  /** Every topic, in one list. */
+  list(): Promise<List<Topic>> {
+    return this.request("GET", "/v1/topics");
+  }
+
+  get(topicId: string): Promise<Topic> {
+    return this.request("GET", `/v1/topics/${id(topicId)}`);
+  }
+
+  /** `default_subscription` cannot change. */
+  update(topicId: string, params: UpdateTopicParams): Promise<Topic> {
+    return this.request("PATCH", `/v1/topics/${id(topicId)}`, { body: params });
+  }
+
+  delete(topicId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/topics/${id(topicId)}`);
+  }
+}
+
+export class Marketing {
+  constructor(private readonly request: RequestFn) {}
+
+  /** Contacts, segments and marketing emails this month against the plan. */
+  usage(): Promise<MarketingUsage> {
+    return this.request("GET", "/v1/marketing/usage");
+  }
+
+  getSettings(): Promise<MarketingSettings> {
+    return this.request("GET", "/v1/marketing/settings");
+  }
+
+  /** Sets the postal address every broadcast shows. */
+  updateSettings(params: MarketingSettings): Promise<MarketingSettings> {
+    return this.request("PUT", "/v1/marketing/settings", { body: params });
+  }
+}
+
+/** Marketing email to a segment (https://postilon.com/docs/broadcasts). */
+export class Broadcasts {
+  constructor(private readonly request: RequestFn) {}
+
+  /** Saves a draft; with `send: true`, sends or schedules it too. */
+  create(params: CreateBroadcastParams): Promise<Broadcast> {
+    return this.request("POST", "/v1/broadcasts", { body: params });
+  }
+
+  list(params: ListParams = {}): Promise<List<Broadcast>> {
+    return this.request("GET", "/v1/broadcasts", { query: { ...params } });
+  }
+
+  /** With `stats` once sent. */
+  get(broadcastId: string): Promise<Broadcast> {
+    return this.request("GET", `/v1/broadcasts/${id(broadcastId)}`);
+  }
+
+  /** A draft or scheduled broadcast only (`409 broadcast_not_editable`). */
+  update(broadcastId: string, params: UpdateBroadcastParams): Promise<Broadcast> {
+    return this.request("PATCH", `/v1/broadcasts/${id(broadcastId)}`, { body: params });
+  }
+
+  delete(broadcastId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/broadcasts/${id(broadcastId)}`);
+  }
+
+  /** Sends now, or at `scheduled_at`. */
+  send(broadcastId: string, params: SendBroadcastParams = {}): Promise<Broadcast> {
+    return this.request("POST", `/v1/broadcasts/${id(broadcastId)}/send`, { body: params });
+  }
+
+  /** Stops a scheduled broadcast, or a sent one's queued emails. */
+  cancel(broadcastId: string): Promise<CancelBroadcastResponse> {
+    return this.request("POST", `/v1/broadcasts/${id(broadcastId)}/cancel`);
+  }
+
+  /** Copies the broadcast into a new draft. */
+  duplicate(broadcastId: string): Promise<Broadcast> {
+    return this.request("POST", `/v1/broadcasts/${id(broadcastId)}/duplicate`);
+  }
+
+  /** Sends a test, its subject starting with `[Test]`. */
+  test(broadcastId: string, params: TestBroadcastParams): Promise<TestBroadcastResponse> {
+    return this.request("POST", `/v1/broadcasts/${id(broadcastId)}/test`, { body: params });
+  }
+
+  /** The broadcast's emails and their status. */
+  listRecipients(broadcastId: string, params: ListBroadcastRecipientsParams = {}): Promise<List<BroadcastRecipient>> {
+    return this.request("GET", `/v1/broadcasts/${id(broadcastId)}/recipients`, { query: { ...params } });
+  }
+}
+
+/** Marketing email sent when something happens to a contact (https://postilon.com/docs/automations). */
+export class Automations {
+  constructor(private readonly request: RequestFn) {}
+
+  /** Saves a draft; with `status: "active"`, activates it too. */
+  create(params: CreateAutomationParams): Promise<Automation> {
+    return this.request("POST", "/v1/automations", { body: params });
+  }
+
+  list(params: ListAutomationsParams = {}): Promise<List<Automation>> {
+    return this.request("GET", "/v1/automations", { query: { ...params } });
+  }
+
+  /** With `stats` of its runs and emails. */
+  get(automationId: string): Promise<Automation> {
+    return this.request("GET", `/v1/automations/${id(automationId)}`);
+  }
+
+  /** Pause an active automation before changing its trigger or steps (`409 automation_active`). */
+  update(automationId: string, params: UpdateAutomationParams): Promise<Automation> {
+    return this.request("PATCH", `/v1/automations/${id(automationId)}`, { body: params });
+  }
+
+  /** Deletes the automation and its runs. */
+  delete(automationId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/automations/${id(automationId)}`);
+  }
+
+  /** Checks the automation and turns it on. */
+  activate(automationId: string): Promise<Automation> {
+    return this.request("POST", `/v1/automations/${id(automationId)}/activate`);
+  }
+
+  /** Stops new runs; runs in progress wait at their step. */
+  pause(automationId: string): Promise<Automation> {
+    return this.request("POST", `/v1/automations/${id(automationId)}/pause`);
+  }
+
+  /** Its runs, newest first. */
+  listRuns(automationId: string, params: ListAutomationRunsParams = {}): Promise<List<AutomationRun>> {
+    return this.request("GET", `/v1/automations/${id(automationId)}/runs`, { query: { ...params, status: csv(params.status) } });
+  }
+
+  /** One run, with the steps it went through. */
+  getRun(automationId: string, runId: string): Promise<AutomationRun> {
+    return this.request("GET", `/v1/automations/${id(automationId)}/runs/${id(runId)}`);
+  }
+
+  /** Cancels a `running` or `quota_exceeded` run. */
+  cancelRun(automationId: string, runId: string): Promise<AutomationRun> {
+    return this.request("POST", `/v1/automations/${id(automationId)}/runs/${id(runId)}/cancel`);
+  }
+}
+
+/** Custom events that start automations. */
+export class Events {
+  constructor(private readonly request: RequestFn) {}
+
+  /**
+   * `POST /v1/events/send`: starts a run of every active automation the event triggers.
+   * `idempotencyKey` is sent as the `Idempotency-Key` header.
+   */
+  send(params: SendEventParams, options: SendEventOptions = {}): Promise<SendEventResponse> {
+    return this.request("POST", "/v1/events/send", { body: params, idempotencyKey: options.idempotencyKey });
+  }
+
+  create(params: CreateEventParams): Promise<CustomEvent> {
+    return this.request("POST", "/v1/events", { body: params });
+  }
+
+  /** Every event, in one list. */
+  list(): Promise<List<CustomEvent>> {
+    return this.request("GET", "/v1/events");
+  }
+
+  /** `event` is the event's ID or name, here and below. */
+  get(event: string): Promise<CustomEvent> {
+    return this.request("GET", `/v1/events/${id(event)}`);
+  }
+
+  update(event: string, params: UpdateEventParams): Promise<CustomEvent> {
+    return this.request("PATCH", `/v1/events/${id(event)}`, { body: params });
+  }
+
+  delete(event: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/events/${id(event)}`);
+  }
+}
+
+/**
+ * Mailboxes on your inbound domains, with threads to read, label and answer
+ * (https://postilon.com/docs/inboxes). `inbox` is the inbox's ID or address.
+ */
+export class Inboxes {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: CreateInboxParams): Promise<Inbox> {
+    return this.request("POST", "/v1/inboxes", { body: params });
+  }
+
+  /** Every inbox, in one list. */
+  list(): Promise<List<Inbox>> {
+    return this.request("GET", "/v1/inboxes");
+  }
+
+  get(inbox: string): Promise<Inbox> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}`);
+  }
+
+  update(inbox: string, params: UpdateInboxParams): Promise<Inbox> {
+    return this.request("PATCH", `/v1/inboxes/${id(inbox)}`, { body: params });
+  }
+
+  /** Deletes the inbox with its threads and labels; its messages stay under inbound and emails. */
+  delete(inbox: string): Promise<Deleted & { object: "inbox"; id: string }> {
+    return this.request("DELETE", `/v1/inboxes/${id(inbox)}`);
+  }
+
+  /** Sends a new email from the inbox, starting a thread. Needs a live key. */
+  send(inbox: string, params: SendInboxEmailParams, options: SendEmailOptions = {}): Promise<InboxEmailResponse> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/emails`, { body: params, idempotencyKey: options.idempotencyKey });
+  }
+
+  /** Threads, most recently active first. */
+  listThreads(inbox: string, params: ListThreadsParams = {}): Promise<List<InboxThread>> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/threads`, { query: threadQuery(params) });
+  }
+
+  /** Threads whose subject, addresses or text match `query`. */
+  searchThreads(inbox: string, params: SearchThreadsParams): Promise<List<InboxThread>> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/threads/search`, { query: threadQuery(params) });
+  }
+
+  getThread(inbox: string, threadId: string): Promise<InboxThread> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}`);
+  }
+
+  /** Marks the thread read or unread, or moves it to another folder. */
+  updateThread(inbox: string, threadId: string, params: UpdateThreadParams): Promise<InboxThread> {
+    return this.request("PATCH", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}`, { body: params });
+  }
+
+  /** Moves the thread to the trash, where it is deleted after 30 days. */
+  deleteThread(inbox: string, threadId: string): Promise<{ object: "inbox_thread"; id: string; deleted: boolean }> {
+    return this.request("DELETE", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}`);
+  }
+
+  /** The thread's messages, oldest first. */
+  listThreadEmails(inbox: string, threadId: string): Promise<List<InboxMessage>> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/emails`);
+  }
+
+  getThreadEmail(inbox: string, threadId: string, emailId: string): Promise<InboxMessage> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/emails/${id(emailId)}`);
+  }
+
+  /** Replies to a message in the thread. Needs a live key. */
+  reply(inbox: string, threadId: string, emailId: string, params: ReplyInboxEmailParams, options: SendEmailOptions = {}): Promise<InboxEmailResponse> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/emails/${id(emailId)}/reply`, {
+      body: params,
+      idempotencyKey: options.idempotencyKey,
+    });
+  }
+
+  /** Adds labels (IDs) to the thread and answers with all of its labels. */
+  addThreadLabels(inbox: string, threadId: string, labels: string[]): Promise<List<InboxLabel>> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/labels`, { body: { labels } });
+  }
+
+  /** Replaces the thread's labels; `[]` clears them. */
+  setThreadLabels(inbox: string, threadId: string, labels: string[]): Promise<List<InboxLabel>> {
+    return this.request("PUT", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/labels`, { body: { labels } });
+  }
+
+  /** Takes a label off the thread and answers with the labels left. */
+  removeThreadLabel(inbox: string, threadId: string, labelId: string): Promise<List<InboxLabel>> {
+    return this.request("DELETE", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/labels/${id(labelId)}`);
+  }
+
+  createLabel(inbox: string, params: CreateLabelParams): Promise<InboxLabel> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/labels`, { body: params });
+  }
+
+  /** The inbox's labels, oldest first. */
+  listLabels(inbox: string): Promise<List<InboxLabel>> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/labels`);
+  }
+
+  updateLabel(inbox: string, labelId: string, params: UpdateLabelParams): Promise<InboxLabel> {
+    return this.request("PATCH", `/v1/inboxes/${id(inbox)}/labels/${id(labelId)}`, { body: params });
+  }
+
+  /** Deletes the label; it leaves every thread. */
+  deleteLabel(inbox: string, labelId: string): Promise<Deleted & { object: "inbox_label"; id: string }> {
+    return this.request("DELETE", `/v1/inboxes/${id(inbox)}/labels/${id(labelId)}`);
+  }
+}
+
+function threadQuery(params: ListThreadsParams | SearchThreadsParams): Query {
+  return { ...params, folders: csv(params.folders), labels: csv(params.labels) };
 }

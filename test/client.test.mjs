@@ -17,7 +17,7 @@ function mockFetch(respond = () => json(200, {})) {
       url: String(input),
       method: init.method,
       headers: new Headers(init.headers),
-      body: init.body === undefined ? undefined : JSON.parse(init.body),
+      body: init.body === undefined || init.body instanceof FormData ? init.body : JSON.parse(init.body),
     };
     calls.push(call);
     return respond(call);
@@ -147,6 +147,91 @@ describe("requests", () => {
     ["webhooks.listEventTypes", (p) => p.webhooks.listEventTypes(), "GET", "/v1/webhooks/events"],
     ["webhooks.listDeliveries", (p) => p.webhooks.listDeliveries({ webhook_id: "wh_1" }), "GET", "/v1/webhooks/deliveries?webhook_id=wh_1"],
     ["webhooks.replayDelivery", (p) => p.webhooks.replayDelivery("whd_1"), "POST", "/v1/webhooks/deliveries/whd_1/replay"],
+    ["domains.getTracking", (p) => p.domains.getTracking("dom_1"), "GET", "/v1/domains/dom_1/tracking"],
+    ["domains.setTracking", (p) => p.domains.setTracking("dom_1", { subdomain: "links" }), "PUT", "/v1/domains/dom_1/tracking", { subdomain: "links" }],
+    ["domains.verifyTracking", (p) => p.domains.verifyTracking("dom_1"), "POST", "/v1/domains/dom_1/tracking/verify"],
+    ["domains.deleteTracking", (p) => p.domains.deleteTracking("dom_1"), "DELETE", "/v1/domains/dom_1/tracking"],
+    ["analytics.get", (p) => p.analytics.get(), "GET", "/v1/analytics"],
+    ["analytics.get with filters", (p) => p.analytics.get({ from: "2026-12-01", to: "2026-12-07", tz: "Asia/Jakarta", status: "bounced", source: "api", stream: "receipts", domain: "acme.com" }), "GET", "/v1/analytics?from=2026-12-01&to=2026-12-07&tz=Asia%2FJakarta&status=bounced&source=api&stream=receipts&domain=acme.com"],
+    ["contacts.create", (p) => p.contacts.create({ email: "jane@example.com", first_name: "Jane", properties: { plan: "pro", seats: 5 }, segments: [{ id: "seg_1" }], topics: [{ id: "top_1", subscription: "opt_in" }] }), "POST", "/v1/contacts", { email: "jane@example.com", first_name: "Jane", properties: { plan: "pro", seats: 5 }, segments: [{ id: "seg_1" }], topics: [{ id: "top_1", subscription: "opt_in" }] }],
+    ["contacts.list", (p) => p.contacts.list({ q: "jane", segment_id: "seg_1", limit: 10, offset: 20 }), "GET", "/v1/contacts?q=jane&segment_id=seg_1&limit=10&offset=20"],
+    ["contacts.get by email", (p) => p.contacts.get("jane@example.com"), "GET", "/v1/contacts/jane%40example.com"],
+    ["contacts.update", (p) => p.contacts.update("con_1", { unsubscribed: true, properties: { plan: null } }), "PATCH", "/v1/contacts/con_1", { unsubscribed: true, properties: { plan: null } }],
+    ["contacts.delete", (p) => p.contacts.delete("con_1"), "DELETE", "/v1/contacts/con_1"],
+    ["contacts.listSegments", (p) => p.contacts.listSegments("con_1"), "GET", "/v1/contacts/con_1/segments"],
+    ["contacts.addToSegment", (p) => p.contacts.addToSegment("con_1", "seg_1"), "POST", "/v1/contacts/con_1/segments/seg_1"],
+    ["contacts.removeFromSegment", (p) => p.contacts.removeFromSegment("con_1", "seg_1"), "DELETE", "/v1/contacts/con_1/segments/seg_1"],
+    ["contacts.listTopics", (p) => p.contacts.listTopics("con_1"), "GET", "/v1/contacts/con_1/topics"],
+    ["contacts.updateTopics", (p) => p.contacts.updateTopics("con_1", { topics: [{ id: "top_1", subscription: "opt_out" }] }), "PATCH", "/v1/contacts/con_1/topics", { topics: [{ id: "top_1", subscription: "opt_out" }] }],
+    ["contacts.listImports", (p) => p.contacts.listImports(), "GET", "/v1/contacts/imports"],
+    ["contacts.getImport", (p) => p.contacts.getImport("imp_1"), "GET", "/v1/contacts/imports/imp_1"],
+    ["contactProperties.create", (p) => p.contactProperties.create({ key: "plan", type: "string", fallback_value: "free" }), "POST", "/v1/contact-properties", { key: "plan", type: "string", fallback_value: "free" }],
+    ["contactProperties.list", (p) => p.contactProperties.list(), "GET", "/v1/contact-properties"],
+    ["contactProperties.get", (p) => p.contactProperties.get("prop_1"), "GET", "/v1/contact-properties/prop_1"],
+    ["contactProperties.update", (p) => p.contactProperties.update("prop_1", { fallback_value: null }), "PATCH", "/v1/contact-properties/prop_1", { fallback_value: null }],
+    ["contactProperties.delete", (p) => p.contactProperties.delete("prop_1"), "DELETE", "/v1/contact-properties/prop_1"],
+    ["segments.create", (p) => p.segments.create({ name: "Customers" }), "POST", "/v1/segments", { name: "Customers" }],
+    ["segments.list", (p) => p.segments.list(), "GET", "/v1/segments"],
+    ["segments.get", (p) => p.segments.get("seg_1"), "GET", "/v1/segments/seg_1"],
+    ["segments.update", (p) => p.segments.update("seg_1", { name: "Paying customers" }), "PATCH", "/v1/segments/seg_1", { name: "Paying customers" }],
+    ["segments.delete", (p) => p.segments.delete("seg_1"), "DELETE", "/v1/segments/seg_1"],
+    ["segments.listContacts", (p) => p.segments.listContacts("seg_1", { q: "jane", limit: 5 }), "GET", "/v1/segments/seg_1/contacts?q=jane&limit=5"],
+    ["topics.create", (p) => p.topics.create({ name: "Product news", default_subscription: "opt_in", visibility: "public" }), "POST", "/v1/topics", { name: "Product news", default_subscription: "opt_in", visibility: "public" }],
+    ["topics.list", (p) => p.topics.list(), "GET", "/v1/topics"],
+    ["topics.get", (p) => p.topics.get("top_1"), "GET", "/v1/topics/top_1"],
+    ["topics.update", (p) => p.topics.update("top_1", { description: "Monthly" }), "PATCH", "/v1/topics/top_1", { description: "Monthly" }],
+    ["topics.delete", (p) => p.topics.delete("top_1"), "DELETE", "/v1/topics/top_1"],
+    ["marketing.usage", (p) => p.marketing.usage(), "GET", "/v1/marketing/usage"],
+    ["marketing.getSettings", (p) => p.marketing.getSettings(), "GET", "/v1/marketing/settings"],
+    ["marketing.updateSettings", (p) => p.marketing.updateSettings({ postal_address: "Acme Inc., Jakarta" }), "PUT", "/v1/marketing/settings", { postal_address: "Acme Inc., Jakarta" }],
+    ["broadcasts.create", (p) => p.broadcasts.create({ name: "News", from: "news@acme.com", segment_id: "seg_1", send: true, scheduled_at: "2026-12-24T09:00:00+07:00" }), "POST", "/v1/broadcasts", { name: "News", from: "news@acme.com", segment_id: "seg_1", send: true, scheduled_at: "2026-12-24T09:00:00+07:00" }],
+    ["broadcasts.list", (p) => p.broadcasts.list({ limit: 10 }), "GET", "/v1/broadcasts?limit=10"],
+    ["broadcasts.get", (p) => p.broadcasts.get("bc_1"), "GET", "/v1/broadcasts/bc_1"],
+    ["broadcasts.update", (p) => p.broadcasts.update("bc_1", { subject: "Hi", design: null }), "PATCH", "/v1/broadcasts/bc_1", { subject: "Hi", design: null }],
+    ["broadcasts.delete", (p) => p.broadcasts.delete("bc_1"), "DELETE", "/v1/broadcasts/bc_1"],
+    ["broadcasts.send now", (p) => p.broadcasts.send("bc_1"), "POST", "/v1/broadcasts/bc_1/send", {}],
+    ["broadcasts.send scheduled", (p) => p.broadcasts.send("bc_1", { scheduled_at: "2026-12-24T09:00:00+07:00" }), "POST", "/v1/broadcasts/bc_1/send", { scheduled_at: "2026-12-24T09:00:00+07:00" }],
+    ["broadcasts.cancel", (p) => p.broadcasts.cancel("bc_1"), "POST", "/v1/broadcasts/bc_1/cancel"],
+    ["broadcasts.duplicate", (p) => p.broadcasts.duplicate("bc_1"), "POST", "/v1/broadcasts/bc_1/duplicate"],
+    ["broadcasts.test", (p) => p.broadcasts.test("bc_1", { to: ["me@acme.com"] }), "POST", "/v1/broadcasts/bc_1/test", { to: ["me@acme.com"] }],
+    ["broadcasts.listRecipients", (p) => p.broadcasts.listRecipients("bc_1", { status: "bounced", offset: 100 }), "GET", "/v1/broadcasts/bc_1/recipients?status=bounced&offset=100"],
+    ["automations.create", (p) => p.automations.create({ name: "Welcome", trigger: { type: "event", event_name: "user.created" }, steps: [{ key: "wait", type: "delay", config: { duration: "3 days" } }], status: "active" }), "POST", "/v1/automations", { name: "Welcome", trigger: { type: "event", event_name: "user.created" }, steps: [{ key: "wait", type: "delay", config: { duration: "3 days" } }], status: "active" }],
+    ["automations.list", (p) => p.automations.list({ status: "paused" }), "GET", "/v1/automations?status=paused"],
+    ["automations.get", (p) => p.automations.get("aut_1"), "GET", "/v1/automations/aut_1"],
+    ["automations.update", (p) => p.automations.update("aut_1", { name: "Welcome series" }), "PATCH", "/v1/automations/aut_1", { name: "Welcome series" }],
+    ["automations.delete", (p) => p.automations.delete("aut_1"), "DELETE", "/v1/automations/aut_1"],
+    ["automations.activate", (p) => p.automations.activate("aut_1"), "POST", "/v1/automations/aut_1/activate"],
+    ["automations.pause", (p) => p.automations.pause("aut_1"), "POST", "/v1/automations/aut_1/pause"],
+    ["automations.listRuns", (p) => p.automations.listRuns("aut_1", { status: ["running", "failed"], limit: 20 }), "GET", "/v1/automations/aut_1/runs?status=running%2Cfailed&limit=20"],
+    ["automations.listRuns one status", (p) => p.automations.listRuns("aut_1", { status: "quota_exceeded" }), "GET", "/v1/automations/aut_1/runs?status=quota_exceeded"],
+    ["automations.getRun", (p) => p.automations.getRun("aut_1", "run_1"), "GET", "/v1/automations/aut_1/runs/run_1"],
+    ["automations.cancelRun", (p) => p.automations.cancelRun("aut_1", "run_1"), "POST", "/v1/automations/aut_1/runs/run_1/cancel"],
+    ["events.create", (p) => p.events.create({ name: "user.created", schema: { plan: "string" } }), "POST", "/v1/events", { name: "user.created", schema: { plan: "string" } }],
+    ["events.list", (p) => p.events.list(), "GET", "/v1/events"],
+    ["events.get by name", (p) => p.events.get("user.created"), "GET", "/v1/events/user.created"],
+    ["events.update", (p) => p.events.update("evt_1", { schema: null }), "PATCH", "/v1/events/evt_1", { schema: null }],
+    ["events.delete", (p) => p.events.delete("user.created"), "DELETE", "/v1/events/user.created"],
+    ["events.send by contact_id", (p) => p.events.send({ event: "user.created", contact_id: "con_1" }), "POST", "/v1/events/send", { event: "user.created", contact_id: "con_1" }],
+    ["inboxes.create", (p) => p.inboxes.create({ email_address: "support@reply.acme.com", name: "Support", from_name: "Acme Support" }), "POST", "/v1/inboxes", { email_address: "support@reply.acme.com", name: "Support", from_name: "Acme Support" }],
+    ["inboxes.list", (p) => p.inboxes.list(), "GET", "/v1/inboxes"],
+    ["inboxes.get by address", (p) => p.inboxes.get("support@reply.acme.com"), "GET", "/v1/inboxes/support%40reply.acme.com"],
+    ["inboxes.update", (p) => p.inboxes.update("ibx_1", { from_name: "" }), "PATCH", "/v1/inboxes/ibx_1", { from_name: "" }],
+    ["inboxes.delete", (p) => p.inboxes.delete("ibx_1"), "DELETE", "/v1/inboxes/ibx_1"],
+    ["inboxes.listThreads", (p) => p.inboxes.listThreads("ibx_1", { folders: ["inbox", "archive"], labels: ["lbl_1", "lbl_2"], read: false, q: "order", limit: 10 }), "GET", "/v1/inboxes/ibx_1/threads?folders=inbox%2Carchive&labels=lbl_1%2Clbl_2&read=false&q=order&limit=10"],
+    ["inboxes.listThreads one folder", (p) => p.inboxes.listThreads("ibx_1", { folders: "spam" }), "GET", "/v1/inboxes/ibx_1/threads?folders=spam"],
+    ["inboxes.searchThreads", (p) => p.inboxes.searchThreads("ibx_1", { query: "refund", read: true }), "GET", "/v1/inboxes/ibx_1/threads/search?query=refund&read=true"],
+    ["inboxes.getThread", (p) => p.inboxes.getThread("ibx_1", "thr_1"), "GET", "/v1/inboxes/ibx_1/threads/thr_1"],
+    ["inboxes.updateThread", (p) => p.inboxes.updateThread("ibx_1", "thr_1", { read: true, folder: "archive" }), "PATCH", "/v1/inboxes/ibx_1/threads/thr_1", { read: true, folder: "archive" }],
+    ["inboxes.deleteThread", (p) => p.inboxes.deleteThread("ibx_1", "thr_1"), "DELETE", "/v1/inboxes/ibx_1/threads/thr_1"],
+    ["inboxes.listThreadEmails", (p) => p.inboxes.listThreadEmails("ibx_1", "thr_1"), "GET", "/v1/inboxes/ibx_1/threads/thr_1/emails"],
+    ["inboxes.getThreadEmail", (p) => p.inboxes.getThreadEmail("ibx_1", "thr_1", "inb_1"), "GET", "/v1/inboxes/ibx_1/threads/thr_1/emails/inb_1"],
+    ["inboxes.addThreadLabels", (p) => p.inboxes.addThreadLabels("ibx_1", "thr_1", ["lbl_1"]), "POST", "/v1/inboxes/ibx_1/threads/thr_1/labels", { labels: ["lbl_1"] }],
+    ["inboxes.setThreadLabels", (p) => p.inboxes.setThreadLabels("ibx_1", "thr_1", []), "PUT", "/v1/inboxes/ibx_1/threads/thr_1/labels", { labels: [] }],
+    ["inboxes.removeThreadLabel", (p) => p.inboxes.removeThreadLabel("ibx_1", "thr_1", "lbl_1"), "DELETE", "/v1/inboxes/ibx_1/threads/thr_1/labels/lbl_1"],
+    ["inboxes.createLabel", (p) => p.inboxes.createLabel("ibx_1", { name: "Billing", color: "#3366FF" }), "POST", "/v1/inboxes/ibx_1/labels", { name: "Billing", color: "#3366FF" }],
+    ["inboxes.listLabels", (p) => p.inboxes.listLabels("ibx_1"), "GET", "/v1/inboxes/ibx_1/labels"],
+    ["inboxes.updateLabel", (p) => p.inboxes.updateLabel("ibx_1", "lbl_1", { name: "Invoices" }), "PATCH", "/v1/inboxes/ibx_1/labels/lbl_1", { name: "Invoices" }],
+    ["inboxes.deleteLabel", (p) => p.inboxes.deleteLabel("ibx_1", "lbl_1"), "DELETE", "/v1/inboxes/ibx_1/labels/lbl_1"],
   ];
   for (const [name, invoke, method, path, body] of routes) {
     it(`${name} → ${method} ${path}`, async () => {
@@ -266,5 +351,99 @@ describe("inbound", () => {
     await new Postilon(KEY).domains.update("dom_1", { inbound_domain: "reply.acme.com" });
     assert.equal(calls[0].method, "PATCH");
     assert.deepEqual(calls[0].body, { inbound_domain: "reply.acme.com" });
+  });
+});
+
+describe("idempotency on events and inboxes", () => {
+  for (const [name, invoke, path, body] of [
+    ["events.send", (p) => p.events.send({ event: "user.created", email: "steve@example.com", payload: { plan: "pro" } }, { idempotencyKey: "signup-usr_123" }), "/v1/events/send", { event: "user.created", email: "steve@example.com", payload: { plan: "pro" } }],
+    ["inboxes.send", (p) => p.inboxes.send("ibx_1", { to: "jane@example.com", subject: "Hello", text: "Hi" }, { idempotencyKey: "signup-usr_123" }), "/v1/inboxes/ibx_1/emails", { to: "jane@example.com", subject: "Hello", text: "Hi" }],
+    ["inboxes.reply", (p) => p.inboxes.reply("ibx_1", "thr_1", "inb_1", { text: "Thanks", reply_all: true }, { idempotencyKey: "signup-usr_123" }), "/v1/inboxes/ibx_1/threads/thr_1/emails/inb_1/reply", { text: "Thanks", reply_all: true }],
+  ]) {
+    it(`${name} sends Idempotency-Key`, async () => {
+      const calls = mockFetch(() => json(202, { ok: true }));
+      assert.deepEqual(await invoke(new Postilon(KEY)), { ok: true });
+      const [call] = calls;
+      assert.equal(call.method, "POST");
+      assert.equal(call.url, `https://api.postilon.com${path}`);
+      assert.deepEqual(call.body, body);
+      assert.equal(call.headers.get("idempotency-key"), "signup-usr_123");
+    });
+  }
+
+  it("leaves out Idempotency-Key when none is given", async () => {
+    const calls = mockFetch(() => json(202, {}));
+    const p = new Postilon(KEY);
+    await p.events.send({ event: "user.created", email: "steve@example.com" });
+    await p.inboxes.reply("ibx_1", "thr_1", "inb_1", { text: "Thanks" });
+    assert.equal(calls[0].headers.get("idempotency-key"), null);
+    assert.equal(calls[1].headers.get("idempotency-key"), null);
+  });
+});
+
+describe("contact imports", () => {
+  it("sends the CSV and options as multipart/form-data", async () => {
+    const calls = mockFetch(() => json(201, { id: "imp_1", status: "completed" }));
+    const res = await new Postilon(KEY).contacts.import({
+      file: "Email,Plan\njane@example.com,pro\n",
+      filename: "people.csv",
+      column_map: { email: "Email", properties: { plan: "Plan" } },
+      on_conflict: "skip",
+      segments: [{ id: "seg_1" }],
+      topics: [{ id: "top_1", subscription: "opt_in" }],
+    });
+    assert.deepEqual(res, { id: "imp_1", status: "completed" });
+    const [call] = calls;
+    assert.equal(call.method, "POST");
+    assert.equal(call.url, "https://api.postilon.com/v1/contacts/imports");
+    assert.equal(call.headers.get("content-type"), null); // fetch sets the multipart boundary
+    assert.ok(call.body instanceof FormData);
+    const file = call.body.get("file");
+    assert.equal(file.name, "people.csv");
+    assert.equal(await file.text(), "Email,Plan\njane@example.com,pro\n");
+    assert.deepEqual(JSON.parse(call.body.get("column_map")), { email: "Email", properties: { plan: "Plan" } });
+    assert.equal(call.body.get("on_conflict"), "skip");
+    assert.deepEqual(JSON.parse(call.body.get("segments")), [{ id: "seg_1" }]);
+    assert.deepEqual(JSON.parse(call.body.get("topics")), [{ id: "top_1", subscription: "opt_in" }]);
+  });
+
+  it("sends bytes with a default filename and leaves out unset fields", async () => {
+    const calls = mockFetch(() => json(201, {}));
+    await new Postilon(KEY).contacts.import({ file: new TextEncoder().encode("email\njane@example.com\n") });
+    const form = calls[0].body;
+    assert.equal(form.get("file").name, "contacts.csv");
+    assert.equal(await form.get("file").text(), "email\njane@example.com\n");
+    assert.deepEqual([...form.keys()], ["file"]);
+  });
+
+  it("passes the multipart body to fetch as is", async () => {
+    let sent;
+    globalThis.fetch = async (_url, init) => {
+      sent = init.body;
+      return json(201, {});
+    };
+    await new Postilon(KEY).contacts.import({ file: new Blob(["email\n"]) });
+    assert.ok(sent instanceof FormData);
+  });
+});
+
+describe("marketing errors", () => {
+  it("passes audience, broadcast and automation error codes through", async () => {
+    for (const [status, code, invoke] of [
+      [403, "marketing_limit_reached", (p) => p.contacts.create({ email: "jane@example.com" })],
+      [409, "already_exists", (p) => p.contacts.create({ email: "jane@example.com" })],
+      [402, "card_required", (p) => p.broadcasts.send("bc_1")],
+      [409, "broadcast_not_editable", (p) => p.broadcasts.update("bc_1", { subject: "Hi" })],
+      [409, "automation_active", (p) => p.automations.update("aut_1", { steps: [] })],
+      [409, "run_not_cancellable", (p) => p.automations.cancelRun("aut_1", "run_1")],
+      [422, "validation_error", (p) => p.events.send({ event: "user.created", email: "jane@example.com", payload: { plan: 1 } })],
+      [403, "inbox_limit_reached", (p) => p.inboxes.create({ email_address: "d@reply.acme.com" })],
+      [403, "live_key_required", (p) => p.inboxes.send("ibx_1", { to: "jane@example.com", subject: "s", text: "t" })],
+    ]) {
+      mockFetch(() => json(status, { error: { code, message: "Refused." } }));
+      const err = await invoke(new Postilon(KEY)).catch((e) => e);
+      assert.ok(err instanceof PostilonError, code);
+      assert.deepEqual([err.status, err.code], [status, code]);
+    }
   });
 });
