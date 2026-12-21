@@ -70,7 +70,7 @@ export interface SendEmailParams {
   text?: string;
   /** One address or a list of up to 10. */
   reply_to?: string | string[];
-  /** Renders the template's published version. */
+  /** Renders the template's published version: its ID or its alias. */
   template_id?: string;
   /** Values for `{{ variable }}` placeholders, as strings or numbers. */
   variables?: Record<string, string | number>;
@@ -88,8 +88,9 @@ export interface SendEmailParams {
   store_content?: boolean;
 }
 
-/** A template to send with, as Resend's `template`: a Postilon template ID and its variables. */
+/** A template to send with, as Resend's `template`: a Postilon template ID or alias and its variables. */
 export interface TemplateRef {
+  /** The template's ID or its alias. */
   id: string;
   variables?: Record<string, string | number>;
 }
@@ -246,6 +247,11 @@ export interface Domain {
 
 export interface CreateDomainParams {
   domain_name: string;
+  /**
+   * The return path's subdomain, as in Resend (`send` makes it `send.<domain>`): one label of letters, digits
+   * and hyphens. Defaults to `bounces`; it cannot be changed once the domain is added.
+   */
+  custom_return_path?: string;
 }
 
 export interface UpdateDomainParams {
@@ -291,6 +297,8 @@ export interface Template {
   id: string;
   workspace_id: string;
   name: string;
+  /** Usable wherever the template's ID is; `null` for none. */
+  alias: string | null;
   subject_template: string;
   html_template: string;
   text_template: string;
@@ -308,6 +316,11 @@ export interface Template {
 
 export interface CreateTemplateParams {
   name: string;
+  /**
+   * Unique in the workspace (`409 template_alias_taken`): 1 to 64 lowercase letters, digits, hyphens and
+   * underscores, such as `reset-password`. On update, `null` or `""` removes it.
+   */
+  alias?: string | null;
   subject_template?: string;
   html_template?: string;
   text_template?: string;
@@ -1131,7 +1144,8 @@ export interface AutomationTrigger {
 
 export interface SendEmailStepConfig {
   from: string;
-  reply_to?: string;
+  /** One address or a list, up to 10. */
+  reply_to?: string | string[];
   subject: string;
   preview_text?: string;
   html?: string;
