@@ -489,6 +489,10 @@ export interface Webhook {
   /** `"*"` gets every type, including those added later. */
   subscribed_events: Array<WebhookEventType | "*">;
   is_active: boolean;
+  /** When the endpoint's current run of failed deliveries began; absent after a `2xx`. Postilon turns it off after three days. */
+  failing_since?: string;
+  /** Why Postilon turned the endpoint off; absent while it is on or when a member turned it off. */
+  disabled_reason?: string;
   created_at: string;
 }
 
