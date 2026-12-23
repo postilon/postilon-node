@@ -125,6 +125,8 @@ describe("requests", () => {
   // [description, call, method, path, body]
   const routes = [
     ["emails.validate", (p) => p.emails.validate("ann@example.com"), "POST", "/v1/emails/validate", { email: "ann@example.com" }],
+    ["emails.validateBatch", (p) => p.emails.validateBatch(["ann@example.com"]), "POST", "/v1/emails/validate/batch", { emails: ["ann@example.com"] }],
+    ["domains.getDmarcReport", (p) => p.domains.getDmarcReport("dom_1", { days: 7 }), "GET", "/v1/domains/dom_1/dmarc?days=7"],
     ["emails.check", (p) => p.emails.check({ subject: "Hi", html: "<p>Hi</p>" }), "POST", "/v1/emails/check", { subject: "Hi", html: "<p>Hi</p>" }],
     ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9, items: [{ name: "Shirt" }] } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9, items: [{ name: "Shirt" }] } }] }],
     ["emails.sendBatch scheduled", (p) => p.emails.sendBatch({ from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }],

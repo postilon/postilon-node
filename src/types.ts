@@ -242,8 +242,14 @@ export interface EmailFilters {
   tag?: string;
   /** Only emails sent with this template, by its ID. */
   template_id?: string;
-  /** Only emails created in the last N days. */
+  /** Only emails created in the last N days. Ignored with `from` or `to`. */
   days?: number;
+  /** Only emails created on this day (`YYYY-MM-DD`) or later. */
+  from?: string;
+  /** Only emails created on this day (`YYYY-MM-DD`) or earlier. */
+  to?: string;
+  /** An IANA time zone for `from` and `to`, default `UTC`. */
+  tz?: string;
 }
 
 export interface ListEmailsParams extends ListParams, EmailFilters {}
@@ -294,6 +300,18 @@ export interface EmailValidation {
     random: Confidence;
   } | null;
   /** 40, or 0 with a test key or when the address was not looked up. */
+  credits_used: number;
+}
+
+/** The answer of `emails.validateBatch`: the addresses in the order of the request. */
+export interface EmailValidationList {
+  object: "list";
+  data: Array<
+    Omit<EmailValidation, "result"> & {
+      /** `unknown` (reason `unavailable`): there was no answer about this address, and it cost nothing. */
+      result: EmailValidation["result"] | "unknown";
+    }
+  >;
   credits_used: number;
 }
 
@@ -471,6 +489,52 @@ export interface DomainConnectLink {
   dns_provider?: string;
   /** Only when supported; empty when DNS has every record. */
   links?: Array<{ purpose: "mail"; url: string }>;
+}
+
+export interface DmarcReportParams {
+  /** Reports about the last 7, 30 or 90 days, default 30. */
+  days?: 7 | 30 | 90;
+}
+
+/** A domain's DMARC record, and what mail providers reported about the mail sent in its name. */
+export interface DmarcReport {
+  /** Where the record is, or belongs: `_dmarc.<domain>`. */
+  host: string;
+  /** The record DNS has now, `""` without one. */
+  record: string;
+  /** The record's policy: `none`, `quarantine`, `reject`, or `""` without a record. */
+  policy: string;
+  /** The record sends reports to Postilon. */
+  reporting: boolean;
+  /** The record that also sends reports to Postilon. */
+  suggested_record: string;
+  days: number;
+  reports: number;
+  /** Who sent reports, such as `google.com`. */
+  reporters: string[];
+  /** The day the oldest report covers. */
+  first_report_at: string | null;
+  /** When the newest report arrived. */
+  last_report_at: string | null;
+  messages: number;
+  /** Messages that passed DMARC: SPF or DKIM, for the domain itself. */
+  passed: number;
+  /** The senders with most messages first, at most 100. */
+  sources: DmarcSource[];
+}
+
+export interface DmarcSource {
+  /** `Postilon`, the organization the servers belong to, such as `google.com`, or an IP address. */
+  name: string;
+  postilon: boolean;
+  /** How many IP addresses it sent from. */
+  ips: number;
+  messages: number;
+  passed: number;
+  dkim: number;
+  spf: number;
+  quarantined: number;
+  rejected: number;
 }
 
 export interface DomainVerification {
@@ -1428,6 +1492,10 @@ export interface Contact {
   properties: Record<string, PropertyValue>;
   created_at: string;
   updated_at: string;
+  /** When the contact last opened a broadcast or automation email, to the hour; opens by the email app itself don't count. */
+  last_opened_at: string | null;
+  /** When the contact last clicked in a broadcast or automation email, to the hour. */
+  last_clicked_at: string | null;
 }
 
 export interface CreateContactParams {
@@ -1588,12 +1656,16 @@ export type SegmentConditions =
       type: "rule";
       /**
        * `contact.email`, `contact.first_name`, `contact.last_name`, `contact.unsubscribed`, `contact.created_at`,
-       * `contact.properties.<key>` or `topic.<topic_id>` (`true` when the contact receives it).
+       * `contact.last_opened_at`, `contact.last_clicked_at`, `contact.properties.<key>` or `topic.<topic_id>` (`true` when
+       * the contact receives it).
        */
       field: string;
-      /** `within_days` and `older_than_days` are for `contact.created_at`. */
-      operator: ConditionOperator | "within_days" | "older_than_days";
-      /** Of the field's type; a number of days for `contact.created_at`. Not for `exists` and `is_empty`. */
+      /**
+       * `within_days` and `older_than_days` are for `contact.created_at`; `within_days`, `not_within_days` (never
+       * counts too), `exists` and `is_empty` for `contact.last_opened_at` and `contact.last_clicked_at`.
+       */
+      operator: ConditionOperator | "within_days" | "older_than_days" | "not_within_days";
+      /** Of the field's type; a number of days for the fields about time. Not for `exists` and `is_empty`. */
       value?: string | number | boolean;
     }
   | { type: "and" | "or"; rules: SegmentConditions[] };
@@ -1952,7 +2024,8 @@ export type AutomationCondition =
   | {
       type: "rule";
       /**
-       * Such as `event.plan`, `contact.plan`, `segment.<id>`, `topic.<id>`, or, after a
+       * Such as `event.plan`, `contact.plan`, `segment.<id>`, `topic.<id>`, `email.opened` or `email.clicked` (`true` when the
+       * contact opened, or clicked in, an email of this run; only with `eq`), or, after a
        * `wait_for_event` step, `wait_events.<event_name>` (`exists` once it arrived) and `wait_events.<event_name>.<field>`.
        */
       field: string;

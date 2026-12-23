@@ -39,11 +39,14 @@ import type {
   Deleted,
   Domain,
   DomainConnectLink,
+  DmarcReport,
+  DmarcReportParams,
   DomainVerification,
   CheckEmailParams,
   Email,
   EmailCheck,
   EmailValidation,
+  EmailValidationList,
   EmailFilters,
   FileObject,
   ImportContactsParams,
@@ -301,6 +304,14 @@ export class Emails {
     return this.request("POST", "/v1/emails/validate", { body: { email } });
   }
 
+  /**
+   * `POST /v1/emails/validate/batch`: `validate` for 1 to 100 addresses at once, about 10 a second. Credits for all
+   * are needed at the start; an address listed twice costs once, and one without an answer nothing.
+   */
+  validateBatch(emails: string[]): Promise<EmailValidationList> {
+    return this.request("POST", "/v1/emails/validate/batch", { body: { emails } });
+  }
+
   /** `GET /v1/emails/export.csv`: the workspace's emails as CSV text, newest first; all of them, or those `params` match. */
   exportCsv(params: EmailFilters = {}): Promise<string> {
     return this.request("GET", "/v1/emails/export.csv", { query: { ...params }, as: "text" });
@@ -347,6 +358,11 @@ export class Domains {
   /** The records DNS does not have yet as a zone file (BIND's format), to import at a DNS provider. */
   getZoneFile(domainId: string): Promise<string> {
     return this.request("GET", `/v1/domains/${id(domainId)}/zone-file`, { as: "text" });
+  }
+
+  /** What mail providers reported about the mail sent in the domain's name, by sender, and its DMARC record. */
+  getDmarcReport(domainId: string, params: DmarcReportParams = {}): Promise<DmarcReport> {
+    return this.request("GET", `/v1/domains/${id(domainId)}/dmarc`, { query: { ...params } });
   }
 
   /** The domain's tracking subdomain, or `{ hostname: null }` without one. */
