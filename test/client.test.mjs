@@ -125,6 +125,7 @@ describe("requests", () => {
   // [description, call, method, path, body]
   const routes = [
     ["emails.validate", (p) => p.emails.validate("ann@example.com"), "POST", "/v1/emails/validate", { email: "ann@example.com" }],
+    ["emails.share", (p) => p.emails.share("msg_1"), "POST", "/v1/emails/msg_1/share"],
     ["emails.validateBatch", (p) => p.emails.validateBatch(["ann@example.com"]), "POST", "/v1/emails/validate/batch", { emails: ["ann@example.com"] }],
     ["domains.getDmarcReport", (p) => p.domains.getDmarcReport("dom_1", { days: 7 }), "GET", "/v1/domains/dom_1/dmarc?days=7"],
     ["emails.check", (p) => p.emails.check({ subject: "Hi", html: "<p>Hi</p>" }), "POST", "/v1/emails/check", { subject: "Hi", html: "<p>Hi</p>" }],
@@ -332,6 +333,7 @@ describe("requests", () => {
     ["credits.get with tz", (p) => p.credits.get({ tz: "Asia/Jakarta" }), "GET", "/v1/credits?tz=Asia%2FJakarta"],
     ["credits.listLedger", (p) => p.credits.listLedger({ limit: 50, offset: 50 }), "GET", "/v1/credits/ledger?limit=50&offset=50"],
     ["workspaces.usage", (p) => p.workspaces.usage(), "GET", "/v1/workspaces/usage"],
+    ["workspaces.listAuditLog", (p) => p.workspaces.listAuditLog({ type: "account", limit: 50 }), "GET", "/v1/workspaces/audit-log?type=account&limit=50"],
   ];
   for (const [name, invoke, method, path, body] of routes) {
     it(`${name} → ${method} ${path}`, async () => {

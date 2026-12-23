@@ -315,6 +315,14 @@ export interface EmailValidationList {
   credits_used: number;
 }
 
+/** The answer of `emails.share`. */
+export interface SharedEmail {
+  /** The page that shows the email. Links in the email do not work there. */
+  url: string;
+  /** When the link stops working, 48 hours after it was made. */
+  expires_at: string;
+}
+
 export interface EmailIssue {
   /** Such as `broken_link` or `missing_text`; new ones may be added. */
   code: string;
@@ -886,7 +894,7 @@ export type WebhookEventType =
   | ChangeWebhookEventType
   | InboxWebhookEventType;
 
-/** Contacts, domains and suppressions (https://postilon.com/docs/webhooks#contact-domain-and-suppression-events). */
+/** Contacts, domains, suppressions (https://postilon.com/docs/webhooks#contact-domain-and-suppression-events) and what is left to send with (https://postilon.com/docs/webhooks#balance-events). */
 export type ChangeWebhookEventType =
   | "contact.created"
   | "contact.updated"
@@ -895,7 +903,9 @@ export type ChangeWebhookEventType =
   | "domain.updated"
   | "domain.deleted"
   | "suppression.added"
-  | "suppression.removed";
+  | "suppression.removed"
+  | "credits.low"
+  | "quota.low";
 
 /** What happens in your inboxes (https://postilon.com/docs/webhooks#inbox-events). */
 export type InboxWebhookEventType =
@@ -981,6 +991,8 @@ export type WebhookEvent =
   | ContactWebhookEvent
   | DomainWebhookEvent
   | SuppressionWebhookEvent
+  | CreditsLowWebhookEvent
+  | QuotaLowWebhookEvent
   | InboxWebhookEvent
   | InboxDeletedWebhookEvent
   | InboxEmailWebhookEvent
@@ -1038,6 +1050,37 @@ export interface SuppressionWebhookEvent {
   created_at: string;
   workspace_id: string;
   data: Suppression;
+}
+
+/** `credits.low`: the credits fell below the alert level set in the dashboard, or ran out. */
+export interface CreditsLowWebhookEvent {
+  id: string;
+  type: "credits.low";
+  created_at: string;
+  workspace_id: string;
+  data: {
+    credit_balance: number;
+    /** Auto-recharge is on but reached its monthly limit, so it buys no more this month. */
+    auto_recharge_limited: boolean;
+  };
+}
+
+/** `quota.low`: 80% of the plan's emails this month are used, or all of them. */
+export interface QuotaLowWebhookEvent {
+  id: string;
+  type: "quota.low";
+  created_at: string;
+  workspace_id: string;
+  data: {
+    /** `free`, or a paid plan such as `pro_30k`. */
+    plan: string;
+    /** The plan's emails a month. */
+    emails: number;
+    used: number;
+    resets_at: string;
+    /** Credits left for emails beyond the plan. */
+    credit_balance: number;
+  };
 }
 
 /** `email.received`: a message arrived on an inbound domain. */
@@ -1357,6 +1400,39 @@ export interface WorkspaceUsage {
   invited: number;
 }
 
+export interface AuditLogParams extends ListParams {
+  /** Only actions on this kind of thing, the part before the dot: `account`, `api_key`, `domain`, … */
+  type?: string;
+  /** Only what this person did, by user ID; `api` for API keys and connected apps. */
+  actor?: string;
+  /** Only the last N days. Ignored with `from` or `to`. */
+  days?: 1 | 7 | 30 | 90 | 365;
+  /** Only entries made on this day (`YYYY-MM-DD`) or later. */
+  from?: string;
+  /** Only entries made on this day (`YYYY-MM-DD`) or earlier. */
+  to?: string;
+  /** An IANA time zone for `from` and `to`, default `UTC`. */
+  tz?: string;
+}
+
+/** One change in the workspace, or one sign-in of a member. */
+export interface AuditLogEntry {
+  id: string;
+  actor_type: "user" | "api_key" | "app" | "system";
+  actor_id: string;
+  /** Empty for a person who deleted their account. */
+  actor_name: string;
+  /** People only; otherwise empty. */
+  actor_email: string;
+  /** Such as `api_key.created`, `domain.deleted` or `account.signed_in`; new ones may be added. */
+  action: string;
+  target_id: string;
+  target_name: string;
+  /** What changed, by the action. */
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
 // API keys
 
 /** `write` includes `read`. A part that is left out is closed to the key. */
@@ -1384,6 +1460,8 @@ export interface ApiKeyPermissions {
   analytics?: ApiKeyAccess;
   /** API and SMTP logs, which hold the content of requests to every part of the API. */
   logs?: ApiKeyAccess;
+  /** The workspace's audit log. Only an Owner or Admin can give it, in the dashboard. */
+  audit_log?: "read";
 }
 
 export interface ApiKey {
@@ -1400,6 +1478,8 @@ export interface ApiKey {
   domain_id?: string;
   /** Set: the key sends only in this stream. */
   stream?: string;
+  /** Set: the key works only from these IPv4 addresses and ranges, in CIDR notation. */
+  ip_allowlist?: string[];
   last_used_at?: string;
   expires_at?: string;
   /** The key is refused until it is resumed: someone paused it, or it was not used for 90 days in a workspace that pauses such keys. */
@@ -1427,6 +1507,8 @@ export interface CreateApiKeyParams {
   domain_id?: string;
   /** The key sends in this stream, and only in it. */
   stream?: string;
+  /** The key works only from these IPv4 addresses or CIDR ranges, at most 50. Without it, from anywhere the workspace allows. */
+  ip_allowlist?: string[];
 }
 
 export interface CreateApiKeyResponse {

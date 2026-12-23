@@ -136,6 +136,9 @@ import type {
   WebhookDelivery,
   WebhookEventType,
   WorkspaceUsage,
+  AuditLogEntry,
+  AuditLogParams,
+  SharedEmail,
 } from "./types.js";
 
 export interface PostilonOptions {
@@ -313,6 +316,14 @@ export class Emails {
    */
   validateBatch(emails: string[]): Promise<EmailValidationList> {
     return this.request("POST", "/v1/emails/validate/batch", { body: { emails } });
+  }
+
+  /**
+   * `POST /v1/emails/{id}/share`: a link that shows the email to anyone who has it, for 48 hours. It cannot be
+   * taken back, so do not share an email with a password reset link or a code in it.
+   */
+  share(emailId: string): Promise<SharedEmail> {
+    return this.request("POST", `/v1/emails/${id(emailId)}/share`);
   }
 
   /** `GET /v1/emails/export.csv`: the workspace's emails as CSV text, newest first; all of them, or those `params` match. */
@@ -1220,6 +1231,14 @@ export class Workspaces {
   /** `GET /v1/workspaces/usage`: domains, members and the request rate against the workspace's limits. */
   usage(): Promise<WorkspaceUsage> {
     return this.request("GET", "/v1/workspaces/usage");
+  }
+
+  /**
+   * `GET /v1/workspaces/audit-log`: who changed what, and who signed in, newest first; kept for a year. Needs a key
+   * with `scope: "custom"` and the permission `audit_log: "read"`, which an Owner or Admin makes in the dashboard.
+   */
+  listAuditLog(params: AuditLogParams = {}): Promise<List<AuditLogEntry>> {
+    return this.request("GET", "/v1/workspaces/audit-log", { query: { ...params } });
   }
 }
 
