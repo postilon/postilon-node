@@ -124,6 +124,7 @@ describe("requests", () => {
 
   // [description, call, method, path, body]
   const routes = [
+    ["emails.validate", (p) => p.emails.validate("ann@example.com"), "POST", "/v1/emails/validate", { email: "ann@example.com" }],
     ["emails.check", (p) => p.emails.check({ subject: "Hi", html: "<p>Hi</p>" }), "POST", "/v1/emails/check", { subject: "Hi", html: "<p>Hi</p>" }],
     ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9, items: [{ name: "Shirt" }] } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9, items: [{ name: "Shirt" }] } }] }],
     ["emails.sendBatch scheduled", (p) => p.emails.sendBatch({ from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }],
@@ -261,6 +262,8 @@ describe("requests", () => {
     ["automations.list", (p) => p.automations.list({ status: "paused" }), "GET", "/v1/automations?status=paused"],
     ["automations.get", (p) => p.automations.get("aut_1"), "GET", "/v1/automations/aut_1"],
     ["automations.update", (p) => p.automations.update("aut_1", { name: "Welcome series" }), "PATCH", "/v1/automations/aut_1", { name: "Welcome series" }],
+    ["automations.update exit condition", (p) => p.automations.update("aut_1", { exit_condition: { type: "rule", field: "contact.plan", operator: "eq", value: "pro" } }), "PATCH", "/v1/automations/aut_1", { exit_condition: { type: "rule", field: "contact.plan", operator: "eq", value: "pro" } }],
+    ["automations.update without exit condition", (p) => p.automations.update("aut_1", { exit_condition: null }), "PATCH", "/v1/automations/aut_1", { exit_condition: null }],
     ["automations.update exit events", (p) => p.automations.update("aut_1", { exit_events: [{ event_name: "order.paid", filter_rule: { type: "rule", field: "event.cart_id", operator: "eq", value: { var: "event.cart_id" } } }] }), "PATCH", "/v1/automations/aut_1", { exit_events: [{ event_name: "order.paid", filter_rule: { type: "rule", field: "event.cart_id", operator: "eq", value: { var: "event.cart_id" } } }] }],
     ["automations.delete", (p) => p.automations.delete("aut_1"), "DELETE", "/v1/automations/aut_1"],
     ["automations.activate", (p) => p.automations.activate("aut_1"), "POST", "/v1/automations/aut_1/activate"],

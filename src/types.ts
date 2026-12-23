@@ -197,7 +197,7 @@ export interface SendBatchParams {
   click_tracking?: boolean;
   /** When these emails are no longer of use, as in `SendEmailParams`. */
   expires_at?: string;
-  /** 1 to 100 emails, each with its own recipient, variables and optional send time. */
+  /** 1 to 1,000 emails, each with its own recipient, variables and optional send time. */
   batch: Array<{
     to: string;
     variables?: Record<string, unknown>;
@@ -264,6 +264,37 @@ export interface EmailCheck {
   issues: EmailIssue[];
   /** The email's links and images, each once. */
   links: CheckedLink[];
+}
+
+/** How sure Postilon is that a statement about an address is true. */
+export type Confidence = "low" | "medium" | "high" | "";
+
+export interface EmailValidation {
+  object: "email_validation";
+  email: string;
+  result: "deliverable" | "risky" | "undeliverable";
+  /**
+   * Why it is not deliverable, `null` when it is: `invalid_syntax`, `no_mail_server`, `mailbox_not_found`,
+   * `disposable`, `random`, `role_address` or `low_confidence`; new ones may be added.
+   */
+  reason: string | null;
+  /** `null` when the address was not looked up. A check without an answer is empty. */
+  checks: {
+    /** It is written as an address. */
+    syntax: Confidence;
+    /** The domain can receive email. */
+    dns: Confidence;
+    /** The mailbox exists. */
+    mailbox: Confidence;
+    /** It is a temporary address. */
+    disposable: Confidence;
+    /** It belongs to a role, such as info@, not a person. */
+    role: Confidence;
+    /** It looks like random text. */
+    random: Confidence;
+  } | null;
+  /** 40, or 0 with a test key or when the address was not looked up. */
+  credits_used: number;
 }
 
 export interface EmailIssue {
@@ -650,6 +681,12 @@ export interface InboundAttachment {
   size: number;
   /** Set for an inline image the HTML shows as `cid:<content_id>`. */
   content_id?: string;
+  /**
+   * Downloads the file without an API key until `expires_at`, 72 hours after the event or the answer. In
+   * email webhook events and `inbound.get`; absent when the email is marked as spam.
+   */
+  download_url?: string;
+  expires_at?: string;
 }
 
 export interface InboundEmail {
@@ -1231,7 +1268,7 @@ export interface Analytics {
 export interface WorkspaceUsage {
   /** Domains in the workspace. */
   domains: number;
-  /** 3 until the first top-up; `-1` for no limit. */
+  /** How many domains the plan allows; `-1` for no limit. */
   domains_limit: number;
   /** Requests per second the workspace may make. */
   api_rate_limit: number;
@@ -1325,13 +1362,32 @@ export interface CreditsParams {
   tz?: string;
 }
 
+/** The workspace's monthly plan. Its emails are used before credits. */
+export interface Plan {
+  /** `free`, or a paid plan such as `pro_30k`. */
+  id: string;
+  /** A smaller plan that starts at `resets_at`, or `""`. */
+  next: string;
+  /** When a canceled plan ends, or `null`. */
+  ends_at: string | null;
+  /** The plan's emails this month: one per recipient, and one more for each MB of attachments above the first. */
+  emails: number;
+  used: number;
+  /** When the next month starts; `null` without emails. Unused emails do not carry over. */
+  resets_at: string | null;
+  /** Since when the renewal could not be charged, or `null`. The emails stop 3 days later. */
+  unpaid_since: string | null;
+}
+
 export interface Credits {
+  plan: Plan;
+  /** Credits for emails beyond the plan's. */
   credit_balance: number;
   /** The next unused credits to expire (credits last 90 days), or `null`. */
   next_expiry: { at: string; credits: number } | null;
   /** Live recipients sent in the last 24 hours. */
   live_sent_24h: number;
-  /** Credits used per month (`YYYY-MM`), the last 12 months with any use, newest first. */
+  /** Emails used per month (`YYYY-MM`), the plan's and credits, the last 12 months with any use, newest first. */
   monthly_usage: Array<{ month: string; credits: number }>;
 }
 
@@ -1341,7 +1397,7 @@ export interface CreditLedgerEntry {
   /** Positive when credits were added, negative when used. */
   amount: number;
   balance_after: number;
-  /** Such as `signup_bonus`, `topup`, `auto_recharge`, `usage` or `refund`. */
+  /** Such as `topup`, `auto_recharge`, `usage` or `refund`; `plan_usage` and `plan_refund` are emails of the plan and leave the balance as it is. */
   transaction_type: string;
   description: string;
   /** When credits added by this entry expire. */
@@ -1995,6 +2051,8 @@ export interface Automation {
   steps: AutomationStep[];
   /** The events that end a contact's run early. */
   exit_events: AutomationExitEvent[];
+  /** Ends a contact's run early, before its next step, once the contact matches; `null` without one. */
+  exit_condition: AutomationCondition | null;
   activated_at: string | null;
   created_at: string;
   updated_at: string;
@@ -2007,7 +2065,7 @@ export interface Automation {
     canceled: number;
     skipped: number;
     quota_exceeded: number;
-    /** Ended by an exit event. */
+    /** Ended by an exit event or the exit condition. */
     exited: number;
     emails: number;
   };
@@ -2020,6 +2078,11 @@ export interface UpdateAutomationParams {
   steps?: AutomationStep[];
   /** At most 5; `[]` removes them. */
   exit_events?: AutomationExitEvent[];
+  /**
+   * Checked before each step: once the contact matches, its run ends as `exited`. Fields start with `contact.`,
+   * `segment.`, `topic.` or `event.`; `null` removes it.
+   */
+  exit_condition?: AutomationCondition | null;
 }
 
 export interface CreateAutomationParams extends UpdateAutomationParams {
@@ -2039,9 +2102,9 @@ export interface AutomationRun {
   contact_id: string;
   email: string;
   status: AutomationRunStatus;
-  /** Such as `contact_deleted`, `skip_repeats`, `exit_event`, `marketing_limit_reached`, `card_required` or `internal_error`. */
+  /** Such as `contact_deleted`, `skip_repeats`, `exit_event`, `exit_condition`, `marketing_limit_reached`, `card_required` or `internal_error`. */
   status_reason?: string;
-  /** The exit event that ended an `exited` run. */
+  /** The exit event that ended an `exited` run; not set when the exit condition did. */
   exit_event?: string;
   /** The key of the step it is at. */
   current_step: string;
@@ -2240,6 +2303,18 @@ export interface UpdateThreadParams {
   assignee_email?: string | null;
 }
 
+/** A file of a thread's message. */
+export interface InboxAttachment {
+  index: number;
+  filename: string;
+  content_type: string;
+  /** Bytes; only of a received one. */
+  size?: number;
+  /** In `inbox.email.received` and `inbox.thread.created` events: downloads a received file without an API key until `expires_at`. */
+  download_url?: string;
+  expires_at?: string;
+}
+
 /** A message in a thread: received (`inb_…`) or sent (`msg_…`). */
 export interface InboxMessage {
   id: string;
@@ -2255,7 +2330,7 @@ export interface InboxMessage {
   html: string;
   text: string;
   /** Download a received one with `inbound.attachment(id, index)`. */
-  attachments: Array<{ index: number; filename: string; content_type: string; size?: number }>;
+  attachments: InboxAttachment[];
   read: boolean;
   /** The message of the thread that a sent one forwards. */
   forwarded_email_id?: string;

@@ -31,11 +31,11 @@ const email = await postilon.emails.send({
 
 `send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to` (one address or a list), `headers`, `tags`, `attachments` (Base64 `content`, a `file_id` from `postilon.files.upload`, or the URL of a file in `path`), `template_id` with `variables` (strings or numbers) or, as in Resend, `template: { id, variables }`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
-The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel` and `exportCsv`; `domains` (`create` takes Resend's `custom_return_path`, the return path's subdomain; `getConnectLink` and `getZoneFile` add the records at the DNS provider; with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, [`forwardingRules`](https://postilon.com/docs/inbound#forwarding), `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, [`forms`](https://postilon.com/docs/forms), `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
+The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel`, `check` ([problems in an email](https://postilon.com/docs/sending#check-before-sending)), `validate` ([whether an address can receive mail](https://postilon.com/docs/sending#validate-an-address); 40 credits) and `exportCsv`; `domains` (`create` takes Resend's `custom_return_path`, the return path's subdomain; `getConnectLink` and `getZoneFile` add the records at the DNS provider; with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, [`forwardingRules`](https://postilon.com/docs/inbound#forwarding), `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, [`forms`](https://postilon.com/docs/forms), `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
 
 ## Batch
 
-`emails.sendBatch` sends up to 100 emails, by default all or nothing. As in Resend, give a list of emails, each with every field of `send` except `attachments`:
+`emails.sendBatch` sends up to 1,000 emails, by default all or nothing. As in Resend, give a list of emails, each with every field of `send` except `attachments`:
 
 ```ts
 const { data } = await postilon.emails.sendBatch([
@@ -102,7 +102,7 @@ Without `stream`, an email goes in the API key's stream, or else in `transaction
 
 ## Test keys
 
-`ps_test_…` keys are for development: emails are accepted, rendered and reported like real ones, but nothing is delivered and no credits are used, and any `from` address works. `ps_live_…` keys send real mail from a [verified domain](https://postilon.com/docs/domains). The SDK treats both the same.
+`ps_test_…` keys are for development: emails are accepted, rendered and reported like real ones, but nothing is delivered and nothing counts toward your plan, and any `from` address works. `ps_live_…` keys send real mail from a [verified domain](https://postilon.com/docs/domains). The SDK treats both the same.
 
 ## Idempotency
 
@@ -167,7 +167,7 @@ await postilon.apiKeys.revoke(api_key.id); // stops it for good
 
 `create` also takes `environment` (`live` or `test`), `expires_in_days` and `domain_id`, which lets the key send only from that domain. With `scope: "custom"`, `permissions` such as `{ emails: "write", domains: "read" }` open only those [parts of the API](https://postilon.com/docs/api#key-permissions). A key cannot create one that may do more than itself (`403 insufficient_scope`).
 
-`postilon.credits.get()` returns the `credit_balance`, the `next_expiry` and `live_sent_24h`; `credits.listLedger({ limit, offset })` lists every change of the balance, newest first. Credits are bought in the dashboard. `postilon.workspaces.usage()` returns the domains and members against the workspace's limits, and `emails.exportCsv()` every email of the workspace as CSV text.
+`postilon.credits.get()` returns the `plan` with its `emails` and `used` this month, the `credit_balance` for emails beyond it, the `next_expiry` and `live_sent_24h`; `credits.listLedger({ limit, offset })` lists every change of the balance, newest first. Plans and credits are bought in the dashboard. `postilon.workspaces.usage()` returns the domains and members against the workspace's limits, and `emails.exportCsv()` every email of the workspace as CSV text.
 
 ## Verify webhooks
 

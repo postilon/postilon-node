@@ -43,6 +43,7 @@ import type {
   CheckEmailParams,
   Email,
   EmailCheck,
+  EmailValidation,
   EmailFilters,
   FileObject,
   ImportContactsParams,
@@ -253,7 +254,7 @@ export class Emails {
   }
 
   /**
-   * `POST /v1/emails/batch`: up to 100 emails. Either a list of whole emails, each with its own
+   * `POST /v1/emails/batch`: up to 1,000 emails. Either a list of whole emails, each with its own
    * `from`, `to`, content and `scheduled_at` (as Resend's batch send, without attachments), or shared content
    * with a `batch` of recipients. One email that cannot be sent refuses the whole batch, unless
    * `batchValidation` is `permissive`. `idempotencyKey` is sent as the `Idempotency-Key` header.
@@ -290,6 +291,14 @@ export class Emails {
   /** `POST /v1/emails/check`: looks for problems in an email without sending it, and opens its links. At most 20 a minute. */
   check(params: CheckEmailParams): Promise<EmailCheck> {
     return this.request("POST", "/v1/emails/check", { body: params });
+  }
+
+  /**
+   * `POST /v1/emails/validate`: whether mail to an address is likely to arrive, without sending any.
+   * 40 credits per address, for workspaces with a paid plan; at most 10 a second.
+   */
+  validate(email: string): Promise<EmailValidation> {
+    return this.request("POST", "/v1/emails/validate", { body: { email } });
   }
 
   /** `GET /v1/emails/export.csv`: the workspace's emails as CSV text, newest first; all of them, or those `params` match. */
