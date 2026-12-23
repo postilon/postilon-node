@@ -1,6 +1,7 @@
 import { errorFromResponse } from "./errors.js";
 import { verifyWebhookSignature, type VerifySignatureOptions } from "./signature.js";
 import type {
+  AddDraftAttachmentParams,
   Analytics,
   AnalyticsParams,
   ApiKey,
@@ -119,6 +120,7 @@ import type {
   UpdateDomainParams,
   UpdateEmailParams,
   UpdateEventParams,
+  SendInboxDraftParams,
   UpdateInboxDraftParams,
   UpdateInboxParams,
   UpdateLabelParams,
@@ -917,7 +919,7 @@ export class Automations {
     return this.request("GET", `/v1/automations/${id(automationId)}`);
   }
 
-  /** Pause an active automation before changing its trigger, steps or exit events (`409 automation_active`). */
+  /** Pause an active automation before changing its trigger, steps, exit events or goal (`409 automation_active`). */
   update(automationId: string, params: UpdateAutomationParams): Promise<Automation> {
     return this.request("PATCH", `/v1/automations/${id(automationId)}`, { body: params });
   }
@@ -925,6 +927,11 @@ export class Automations {
   /** Deletes the automation and its runs. */
   delete(automationId: string): Promise<Deleted> {
     return this.request("DELETE", `/v1/automations/${id(automationId)}`);
+  }
+
+  /** Copies the automation, without its runs, into a new draft named "<name> (copy)". */
+  duplicate(automationId: string): Promise<Automation> {
+    return this.request("POST", `/v1/automations/${id(automationId)}/duplicate`);
   }
 
   /** Checks the automation and turns it on. */
@@ -1110,8 +1117,18 @@ export class Inboxes {
   }
 
   /** Sends the draft and deletes it. A draft is sent once: calling this again answers with the same email. Needs a live key. */
-  sendDraft(inbox: string, draftId: string): Promise<InboxEmailResponse> {
-    return this.request("POST", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}/send`);
+  sendDraft(inbox: string, draftId: string, params?: SendInboxDraftParams): Promise<InboxEmailResponse> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}/send`, { body: params });
+  }
+
+  /** Attaches a file, up to 20 to a draft, and answers with the draft. */
+  addDraftAttachment(inbox: string, draftId: string, params: AddDraftAttachmentParams): Promise<InboxDraft> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}/attachments`, { body: params });
+  }
+
+  /** Removes a file from the draft and answers with the draft. */
+  deleteDraftAttachment(inbox: string, draftId: string, attachmentId: string): Promise<InboxDraft> {
+    return this.request("DELETE", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}/attachments/${id(attachmentId)}`);
   }
 
   /** Adds labels (IDs) to the thread and answers with all of its labels. */

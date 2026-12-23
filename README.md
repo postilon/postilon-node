@@ -356,7 +356,7 @@ const draft = await postilon.inboxes.createDraft(inbox.id, { thread_id: thread.i
 await postilon.inboxes.sendDraft(inbox.id, draft.id);
 ```
 
-Drafts also have `listDrafts`, `getDraft`, `updateDraft` and `deleteDraft`.
+Drafts also have `listDrafts`, `getDraft`, `updateDraft` and `deleteDraft`. `addDraftAttachment(inbox, draftId, { filename, content })` attaches a file (`content` in Base64) and `deleteDraftAttachment` removes one. Give `updateDraft` and `sendDraft` the `updated_at` you last read as `expected_updated_at`, and a draft that someone changed since answers `409 draft_changed` instead.
 
 ## Receive email
 

@@ -818,9 +818,9 @@ export interface ListInboundParams extends ListParams {
 // Forwarding rules
 
 /**
- * Sends the emails received at an address, or at a whole inbound domain, on to other addresses. A
- * rule with conditions takes only emails that meet both; one without takes those that no other rule
- * of the recipient took.
+ * Sends the emails received at an address, or at a whole inbound domain, on to other addresses, to a
+ * webhook, or both. A rule with conditions takes only emails that meet all of them; one without takes
+ * those that no other rule of the recipient took.
  */
 export interface ForwardingRule {
   id: string;
@@ -832,7 +832,15 @@ export interface ForwardingRule {
   from_contains: string;
   /** The subject must contain this, in any case; empty for any subject. */
   subject_contains: string;
+  /** Another header the email must have; empty for none. */
+  header_name: string;
+  /** One of that header's values must contain this, in any case; empty for any value. */
+  header_contains: string;
+  /** The three texts are regular expressions. */
+  regex: boolean;
   forward_to: string[];
+  /** The webhook that gets `email.received` for the emails the rule takes. */
+  webhook_id: string | null;
   enabled: boolean;
   /** False when the recipient is no longer on an inbound domain. */
   receiving: boolean;
@@ -847,8 +855,16 @@ export interface CreateForwardingRuleParams {
   from_contains?: string;
   /** Only emails whose subject contains this, in any case. Up to 200 characters. */
   subject_contains?: string;
-  /** One address or up to 5; each gets its own copy. */
-  forward_to: string | string[];
+  /** Only emails with this header, such as `List-Id`. */
+  header_name?: string;
+  /** Only emails with this in one of that header's values, in any case. Up to 200 characters. */
+  header_contains?: string;
+  /** Read `from_contains`, `subject_contains` and `header_contains` as regular expressions (RE2), in any case. Default `false`. */
+  regex?: boolean;
+  /** One address or up to 5; each gets its own copy. A rule needs this, a `webhook_id`, or both. */
+  forward_to?: string | string[];
+  /** A webhook that gets `email.received` for the emails the rule takes, whichever events it is subscribed to; `null` for none. */
+  webhook_id?: string | null;
   /** Default `true`. */
   enabled?: boolean;
 }
@@ -2127,6 +2143,14 @@ export interface AutomationExitEvent {
   filter_rule?: AutomationCondition;
 }
 
+/** The event that counts a run as having reached the automation's goal. The run goes on as it was. */
+export interface AutomationGoal {
+  /** Such as `order.paid`. */
+  event_name: string;
+  /** Which events count, read as a `wait_for_event` step's `filter_rule`. */
+  filter_rule?: AutomationCondition;
+}
+
 /** A condition's two branches, each its own list of steps (nested at most 5 deep); an empty one ends the run. */
 export interface AutomationStepBranches {
   condition_met: AutomationStep[];
@@ -2144,6 +2168,8 @@ export interface Automation {
   exit_events: AutomationExitEvent[];
   /** Ends a contact's run early, before its next step, once the contact matches; `null` without one. */
   exit_condition: AutomationCondition | null;
+  /** Counts the runs whose contact receives this event, without ending them; `null` without one. */
+  goal: AutomationGoal | null;
   activated_at: string | null;
   created_at: string;
   updated_at: string;
@@ -2159,6 +2185,8 @@ export interface Automation {
     /** Ended by an exit event or the exit condition. */
     exited: number;
     emails: number;
+    /** Runs whose contact received the goal's event while the run was in progress, or within 30 days of its start. */
+    goal_reached: number;
   };
 }
 
@@ -2174,6 +2202,8 @@ export interface UpdateAutomationParams {
    * `segment.`, `topic.` or `event.`; `null` removes it.
    */
   exit_condition?: AutomationCondition | null;
+  /** `null` removes it. */
+  goal?: AutomationGoal | null;
 }
 
 export interface CreateAutomationParams extends UpdateAutomationParams {
@@ -2235,6 +2265,8 @@ export interface AutomationRun {
   }>;
   /** The payloads of the events its `wait_for_event` steps received, by event name. */
   wait_events: Record<string, Record<string, unknown>>;
+  /** When the contact received the automation's goal event; `null` when it did not. */
+  goal_at: string | null;
   next_run_at: string | null;
   started_at: string;
   completed_at: string | null;
@@ -2483,8 +2515,36 @@ export interface InboxDraft {
   subject: string;
   html: string;
   text: string;
+  /** Without their content. */
+  attachments: InboxDraftAttachment[];
   created_at: string;
   updated_at: string;
+  /** The member who changed it last; `null` for an API key. */
+  updated_by_email: string | null;
+}
+
+export interface InboxDraftAttachment {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  /** Set on an inline image, which the draft's `html` shows as `cid:<content_id>`. */
+  content_id?: string;
+}
+
+export interface AddDraftAttachmentParams {
+  filename: string;
+  /** The file's bytes, in Base64. */
+  content: string;
+  /** Default `application/octet-stream`. */
+  content_type?: string;
+  /** Makes it an inline image that the draft's `html` shows as `cid:<content_id>`. */
+  content_id?: string;
+}
+
+export interface SendInboxDraftParams {
+  /** The draft's `updated_at` as you last read it: when it was changed after that, it is not sent (`409 draft_changed`). */
+  expected_updated_at?: string;
 }
 
 export interface ListInboxDraftsParams extends ListParams {
@@ -2492,7 +2552,7 @@ export interface ListInboxDraftsParams extends ListParams {
   thread_id?: string;
 }
 
-export interface UpdateInboxDraftParams {
+export interface InboxDraftFields {
   /** Addresses are checked when the draft is sent. */
   to?: string | string[];
   cc?: string | string[];
@@ -2505,7 +2565,12 @@ export interface UpdateInboxDraftParams {
   reply_all?: boolean;
 }
 
-export interface CreateInboxDraftParams extends UpdateInboxDraftParams {
+export interface UpdateInboxDraftParams extends InboxDraftFields {
+  /** The draft's `updated_at` as you last read it: when it was changed after that, nothing is saved (`409 draft_changed`). */
+  expected_updated_at?: string;
+}
+
+export interface CreateInboxDraftParams extends InboxDraftFields {
   /** With `reply_to_email_id`: the thread and the message in it that the draft answers. */
   thread_id?: string;
   reply_to_email_id?: string;
