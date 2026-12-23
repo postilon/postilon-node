@@ -29,13 +29,13 @@ const email = await postilon.emails.send({
 // { id: "msg_…", status: "queued", … }
 ```
 
-`send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to` (one address or a list), `headers`, `tags`, `attachments` (Base64 `content`, or a `file_id` from `postilon.files.upload`), `template_id` with `variables` (strings or numbers) or, as in Resend, `template: { id, variables }`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
+`send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to` (one address or a list), `headers`, `tags`, `attachments` (Base64 `content`, a `file_id` from `postilon.files.upload`, or the URL of a file in `path`), `template_id` with `variables` (strings or numbers) or, as in Resend, `template: { id, variables }`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
-The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel` and `exportCsv`; `domains` (`create` takes Resend's `custom_return_path`, the return path's subdomain; with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
+The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel` and `exportCsv`; `domains` (`create` takes Resend's `custom_return_path`, the return path's subdomain; `getConnectLink` and `getZoneFile` add the records at the DNS provider; with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, [`forwardingRules`](https://postilon.com/docs/inbound#forwarding), `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, [`forms`](https://postilon.com/docs/forms), `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits` and `workspaces.usage`.
 
 ## Batch
 
-`emails.sendBatch` sends up to 100 emails, all or nothing. As in Resend, give a list of emails, each with every field of `send` except `attachments`:
+`emails.sendBatch` sends up to 100 emails, by default all or nothing. As in Resend, give a list of emails, each with every field of `send` except `attachments`:
 
 ```ts
 const { data } = await postilon.emails.sendBatch([
@@ -45,6 +45,13 @@ const { data } = await postilon.emails.sendBatch([
 ```
 
 `data` has an `id` per email, in order. An object with shared content and a `batch` of recipients works too: `sendBatch({ from, subject, html, batch: [{ to, variables, scheduled_at }] })`.
+
+With `batchValidation: "permissive"`, as in Resend, an email that fails a check is left out and the others are sent. `errors` says which (`index`, from 0) and why, and `data` holds only the accepted ones:
+
+```ts
+const { data, errors } = await postilon.emails.sendBatch(emails, { batchValidation: "permissive", idempotencyKey: "digest-2026-12-22" });
+for (const { index, message } of errors ?? []) console.warn(emails[index].to, message);
+```
 
 ## Scheduling
 
@@ -77,7 +84,7 @@ await postilon.templates.publish(template.id);
 await postilon.emails.send({ from: "shop@acme.com", to: "jane@example.com", template_id: template.id, variables: { order_id: "A-1001", total: 3 } });
 ```
 
-A declared variable without a `fallback_value` must be sent (`422 missing_template_variable`), and a `number` variable takes a number (`422 invalid_template_variable`). Sending with a template never published fails with `422 template_not_published`. `templates` also has `list`, `get`, `update` (the draft), `duplicate` (a new draft named "… (copy)") and `delete`. A template's optional `alias` (such as `reset-password`, set in `create` or `update`; `null` removes it) works wherever its ID does: in `template_id`, `template.id` and every `templates` method.
+A declared variable without a `fallback_value` must be sent (`422 missing_template_variable`), and a `number` variable takes a number (`422 invalid_template_variable`). A `list` variable takes an array, for [`{{#each}}`](https://postilon.com/docs/sending#conditions-and-lists). Sending with a template never published fails with `422 template_not_published`. `templates` also has `list`, `get`, `update` (the draft), `duplicate` (a new draft named "… (copy)") and `delete`. A template's optional `alias` (such as `reset-password`, set in `create` or `update`; `null` removes it) works wherever its ID does: in `template_id`, `template.id` and every `templates` method. Its `translations` hold the content in other languages, and `language` in `send` (such as `id` or `pt-BR`) chooses one. Templates can share a header and footer: create a [layout](https://postilon.com/docs/sending#layouts) with `type: "layout"` and `{{ @content }}` in its HTML, and give its ID as their `layout_id`.
 
 ## Streams
 
@@ -148,16 +155,17 @@ for (;;) {
 
 ## API keys and credits
 
-Create, list, revoke and delete API keys. The `token` of a new key is shown only once, so store it right away:
+Create, list, pause, resume, revoke and delete API keys. The `token` of a new key is shown only once, so store it right away:
 
 ```ts
 const { api_key, token } = await postilon.apiKeys.create({ name: "Billing service", scope: "sending_access", stream: "receipts" });
 
 const sent = await postilon.emails.list({ api_key_id: api_key.id }); // emails this key sent
-await postilon.apiKeys.revoke(api_key.id); // stops it at once
+await postilon.apiKeys.pause(api_key.id); // stops it until resume()
+await postilon.apiKeys.revoke(api_key.id); // stops it for good
 ```
 
-`create` also takes `environment` (`live` or `test`), `expires_in_days` and `domain_id`, which lets the key send only from that domain. A key cannot create one that may do more than itself (`403 insufficient_scope`).
+`create` also takes `environment` (`live` or `test`), `expires_in_days` and `domain_id`, which lets the key send only from that domain. With `scope: "custom"`, `permissions` such as `{ emails: "write", domains: "read" }` open only those [parts of the API](https://postilon.com/docs/api#key-permissions). A key cannot create one that may do more than itself (`403 insufficient_scope`).
 
 `postilon.credits.get()` returns the `credit_balance`, the `next_expiry` and `live_sent_24h`; `credits.listLedger({ limit, offset })` lists every change of the balance, newest first. Credits are bought in the dashboard. `postilon.workspaces.usage()` returns the domains and members against the workspace's limits, and `emails.exportCsv()` every email of the workspace as CSV text.
 
@@ -183,7 +191,7 @@ app.post("/webhooks/postilon", express.raw({ type: "application/json" }), (req, 
 });
 ```
 
-Besides the email events, webhooks can subscribe to [inbox events](https://postilon.com/docs/webhooks#inbox-events): `inbox.created`, `inbox.updated`, `inbox.deleted`, `inbox.thread.created`, `inbox.email.received`, `inbox.email.sent`, `inbox.thread.folder.updated`, `inbox.thread.read.updated` and `inbox.thread.labels.updated`. `WebhookEvent` types each one's `data`; `subscribed_events: ["*"]` gets every type, including those added later.
+Besides the email events, webhooks can subscribe to [inbox events](https://postilon.com/docs/webhooks#inbox-events): `inbox.created`, `inbox.updated`, `inbox.deleted`, `inbox.thread.created`, `inbox.email.received`, `inbox.email.sent`, `inbox.thread.folder.updated`, `inbox.thread.read.updated`, `inbox.thread.labels.updated`, `inbox.thread.assigned`, `inbox.thread.unassigned` and the drafts' `inbox.draft.created`, `inbox.draft.updated`, `inbox.draft.deleted` and `inbox.draft.sent`. `WebhookEvent` types each one's `data`; `subscribed_events: ["*"]` gets every type, including those added later.
 
 ```ts
 if (event.type === "inbox.email.received") {
@@ -209,6 +217,14 @@ const result = await postilon.contacts.import({ file: csvText, column_map: { ema
 // { created, updated, skipped, invalid, suppressed, … }
 ```
 
+A segment with `conditions` is [dynamic](https://postilon.com/docs/audience#dynamic-segments): it holds the contacts that meet them, kept up to date as contacts change.
+
+```ts
+const conditions = { type: "rule", field: "contact.properties.plan", operator: "eq", value: "pro" } as const;
+const { contact_count } = await postilon.segments.preview(conditions); // how many match now
+await postilon.segments.create({ name: "Pro customers", conditions });
+```
+
 A broadcast starts as a draft. `send` sends it now, or at `scheduled_at` (up to 30 days ahead); `test` sends it to up to 5 addresses first:
 
 ```ts
@@ -223,7 +239,7 @@ await postilon.broadcasts.test(broadcast.id, { to: ["you@acme.com"] });
 await postilon.broadcasts.send(broadcast.id, { scheduled_at: "2026-12-24T09:00:00+07:00" });
 ```
 
-`broadcasts` also has `list`, `get` (with `stats` once sent), `update`, `delete`, `cancel`, `duplicate` and `listRecipients`. A scheduled broadcast that the plan no longer allows when its time comes goes back to draft with `status_reason`. `postilon.marketing.usage()` reports contacts and emails against the plan, and `marketing.updateSettings({ postal_address })` sets the address every broadcast shows.
+`ab_test` on `create` or `update` tries a second subject or preview text on part of the segment first ([A/B tests](https://postilon.com/docs/broadcasts#ab-tests)). `broadcasts` also has `list`, `get` (with `stats` once sent), `update`, `delete`, `cancel`, `duplicate` and `listRecipients`. A scheduled broadcast that the plan no longer allows when its time comes goes back to draft with `status_reason`. `postilon.marketing.usage()` reports contacts and emails against the plan, and `marketing.updateSettings({ postal_address })` sets the address every broadcast shows.
 
 ## Automations and events
 
@@ -307,6 +323,14 @@ While it waits, the run's step has `status: "waiting"`, the `event_name` and the
 const run = await postilon.automations.retryRun("aut_...", "run_...");
 ```
 
+[Exit events](https://postilon.com/docs/automations#exit-events) end a contact's run early, wherever it is, with the status `exited`:
+
+```ts
+await postilon.automations.update("aut_...", {
+  exit_events: [{ event_name: "order.paid", filter_rule: { type: "rule", field: "event.cart_id", operator: "eq", value: { var: "event.cart_id" } } }],
+});
+```
+
 ## Inboxes
 
 An [inbox](https://postilon.com/docs/inboxes) keeps the mail to one address on an inbound domain in threads. Name an inbox by its ID or address. Sending needs a live key, and takes an idempotency key like `emails.send`:
@@ -323,7 +347,16 @@ for (const thread of threads.data) {
 }
 ```
 
-`inboxes.send(inbox, { to, subject, html })` starts a new thread. Threads can also be searched (`searchThreads` with `query`), labelled (`addThreadLabels`, `setThreadLabels`, `removeThreadLabel`, and `createLabel`, `listLabels`, `updateLabel`, `deleteLabel`) and moved to the trash (`deleteThread`).
+`inboxes.send(inbox, { to, subject, html })` starts a new thread. Threads can also be searched (`searchThreads` with `query`), labelled (`addThreadLabels`, `setThreadLabels`, `removeThreadLabel`, and `createLabel`, `listLabels`, `updateLabel`, `deleteLabel`), assigned to a member (`updateThread` with `assignee_email`) and moved to the trash (`deleteThread`). `forward` sends a message of a thread on with its attachments.
+
+A [draft](https://postilon.com/docs/inboxes#drafts) is a reply or a new email that the team, or a person checking what your agent wrote, can change before it is sent:
+
+```ts
+const draft = await postilon.inboxes.createDraft(inbox.id, { thread_id: thread.id, reply_to_email_id: last.id, text: "We refunded one of the two charges." });
+await postilon.inboxes.sendDraft(inbox.id, draft.id);
+```
+
+Drafts also have `listDrafts`, `getDraft`, `updateDraft` and `deleteDraft`.
 
 ## Receive email
 

@@ -47,6 +47,8 @@ export interface InlineAttachment {
   filename: string;
   content_type: string;
   content: string;
+  /** Shows an image inside the HTML, as `cid:<content_id>`, instead of as an attachment. */
+  content_id?: string;
 }
 
 /** A file uploaded earlier with `files.upload`. */
@@ -54,9 +56,44 @@ export interface FileAttachment {
   file_id: string;
   filename?: string;
   content_type?: string;
+  /** Shows an image inside the HTML, as `cid:<content_id>`, instead of as an attachment. */
+  content_id?: string;
 }
 
-export type Attachment = InlineAttachment | FileAttachment;
+/** A file that Postilon downloads from its URL when it accepts the email. */
+export interface UrlAttachment {
+  /** The file's public `https://` or `http://` URL. It is downloaded once, before the call returns. */
+  path: string;
+  /** By default the last part of the URL. */
+  filename?: string;
+  /** By default the type the server gives the file. */
+  content_type?: string;
+  /** Shows an image inside the HTML, as `cid:<content_id>`, instead of as an attachment. */
+  content_id?: string;
+}
+
+export type Attachment = InlineAttachment | FileAttachment | UrlAttachment;
+
+/** At most `limit` emails with the same `key` reach one person within `window`; others fail and cost nothing. */
+export interface EmailThrottle {
+  /** A name for this kind of email, such as `low-stock`: at most 100 characters. */
+  key: string;
+  /** 1 to 100. Default 1. */
+  limit?: number;
+  /** A whole number and a unit, such as `10 minutes`, `1 day` or `2 weeks`: 1 minute to 30 days. */
+  window: string;
+}
+
+/**
+ * One email for all those with the same `key` to one person: the first waits for `window`, and the others only
+ * add their variables to it. The content has `{{digest.count}}` and `{{#each digest.items}}`.
+ */
+export interface EmailDigest {
+  /** A name for this kind of email, such as `comments`: at most 100 characters. */
+  key: string;
+  /** A whole number and a unit, such as `30 minutes` or `1 day`: 1 minute to 30 days, from the first email. */
+  window: string;
+}
 
 export interface SendEmailParams {
   /** `hello@acme.com` or `Acme <hello@acme.com>`. With a live key, the domain must be verified. */
@@ -72,8 +109,8 @@ export interface SendEmailParams {
   reply_to?: string | string[];
   /** Renders the template's published version: its ID or its alias. */
   template_id?: string;
-  /** Values for `{{ variable }}` placeholders, as strings or numbers. */
-  variables?: Record<string, string | number>;
+  /** Values for `{{ variable }}` placeholders and `{{#if}}` and `{{#each}}` blocks: text, numbers, booleans, lists and objects. */
+  variables?: Record<string, unknown>;
   /** Resend's form of `template_id` and `variables`; give one form or the other. */
   template?: TemplateRef;
   attachments?: Attachment[];
@@ -82,17 +119,40 @@ export interface SendEmailParams {
   tags?: Tag[];
   /** When to send: an RFC 3339 time such as `2026-11-01T09:00:00Z`, or a phrase such as `in 1 hour` or `tomorrow at 9am`. */
   scheduled_at?: string;
+  /**
+   * When the email is no longer of use, such as `in 10 minutes` for a sign-in code: one not sent by then
+   * fails, and its credits are returned. Read as `scheduled_at`, and after it.
+   */
+  expires_at?: string;
   /** The sending stream. Left out: the API key's stream, else `transactional`. */
   stream?: string;
   /** `false` deletes the content right after sending instead of after 30 days. Default `true`. */
   store_content?: boolean;
+  /**
+   * Chooses the template's translation, such as `id` or `pt-BR`. Without one in the language, `pt-BR` takes `pt`,
+   * and then the template's main content. Needs a template.
+   */
+  language?: string;
+  /** Send only to people who receive this topic; the email fails for anyone who opted out of it. */
+  topic_id?: string;
+  /** Sends the person only so many of these emails in a time window. The email then has one recipient. */
+  throttle?: EmailThrottle;
+  /**
+   * Collects emails of this kind to the person into one; a later one returns the `id` of the email it joined.
+   * The email then has one recipient, no attachments and no `scheduled_at`. Not in a batch.
+   */
+  digest?: EmailDigest;
+  /** Whether opens of this email are tracked, whatever the domain's setting. Left out: the domain's setting. */
+  open_tracking?: boolean;
+  /** Whether clicks in this email are tracked, whatever the domain's setting. Left out: the domain's setting. */
+  click_tracking?: boolean;
 }
 
 /** A template to send with, as Resend's `template`: a Postilon template ID or alias and its variables. */
 export interface TemplateRef {
   /** The template's ID or its alias. */
   id: string;
-  variables?: Record<string, string | number>;
+  variables?: Record<string, unknown>;
 }
 
 export interface SendEmailOptions {
@@ -127,25 +187,49 @@ export interface SendBatchParams {
   template?: { id: string };
   /** The sending stream for the whole batch. Left out: the API key's stream, else `transactional`. */
   stream?: string;
+  /** Send only to people who receive this topic; an email to anyone who opted out of it fails. */
+  topic_id?: string;
+  /** Sends each person only so many of these emails in a time window. */
+  throttle?: EmailThrottle;
+  /** Whether opens of these emails are tracked, whatever the domain's setting. Left out: the domain's setting. */
+  open_tracking?: boolean;
+  /** Whether clicks in these emails are tracked, whatever the domain's setting. Left out: the domain's setting. */
+  click_tracking?: boolean;
+  /** When these emails are no longer of use, as in `SendEmailParams`. */
+  expires_at?: string;
   /** 1 to 100 emails, each with its own recipient, variables and optional send time. */
   batch: Array<{
     to: string;
-    variables?: Record<string, string | number>;
+    variables?: Record<string, unknown>;
+    /** Chooses the template's translation for this email, as in `SendEmailParams`. */
+    language?: string;
     /** When to send this email: an RFC 3339 time, or a phrase such as `in 1 hour` or `tomorrow at 9am`. */
     scheduled_at?: string;
   }>;
 }
 
+export interface SendBatchOptions extends SendEmailOptions {
+  /**
+   * What an email that cannot be sent does to its batch, as in Resend. `strict` (the default) refuses the
+   * whole batch; `permissive` leaves that email out, lists it in the response's `errors` and sends the others.
+   */
+  batchValidation?: "strict" | "permissive";
+}
+
 /** One email of a batch sent as a list, as Resend's batch send: `SendEmailParams` without attachments. */
-export type SendBatchEmail = Omit<SendEmailParams, "attachments">;
+export type SendBatchEmail = Omit<SendEmailParams, "attachments" | "digest">;
 
 export interface SendBatchResponse {
   object: "batch_result";
   count: number;
+  /** The accepted emails, in the order of the request. */
   data: Array<{ id: string; to: string; status: "queued" | "scheduled" }>;
+  /** Only with `batchValidation: "permissive"`: the emails left out, `index` being their place in the request, from 0. */
+  errors?: Array<{ index: number; code: string; message: string }>;
 }
 
-export interface ListEmailsParams extends ListParams {
+/** The filters of `emails.list` and `emails.exportCsv`. */
+export interface EmailFilters {
   status?: EmailStatus;
   /** Searches the subject, ID, sender and recipients. */
   q?: string;
@@ -154,8 +238,52 @@ export interface ListEmailsParams extends ListParams {
   stream?: string;
   /** Only emails sent with this API key, through the API or the SMTP relay. */
   api_key_id?: string;
+  /** Only emails with this tag: `name:value`, such as `category:receipt`, or a tag's name for all its values. */
+  tag?: string;
+  /** Only emails sent with this template, by its ID. */
+  template_id?: string;
   /** Only emails created in the last N days. */
   days?: number;
+}
+
+export interface ListEmailsParams extends ListParams, EmailFilters {}
+
+/** An email or template to check; placeholders may stay in. */
+export interface CheckEmailParams {
+  /** Also checks the sender: its domain is verified, and it is not a no-reply address. */
+  from?: string;
+  subject?: string;
+  html?: string;
+  text?: string;
+}
+
+export interface EmailCheck {
+  object: "email_check";
+  /** No issue is an `error`. */
+  passed: boolean;
+  issues: EmailIssue[];
+  /** The email's links and images, each once. */
+  links: CheckedLink[];
+}
+
+export interface EmailIssue {
+  /** Such as `broken_link` or `missing_text`; new ones may be added. */
+  code: string;
+  /** An `error` breaks the email; a `warning` may hurt how it is delivered or shown. */
+  severity: "error" | "warning";
+  message: string;
+}
+
+export interface CheckedLink {
+  url: string;
+  type: "link" | "image";
+  /**
+   * `broken`: not found. `unreachable`: no answer, or a server error. `unverified`: the site refused the check.
+   * `skipped`: it has a placeholder, or comes after the first 50.
+   */
+  status: "ok" | "broken" | "unreachable" | "unverified" | "skipped";
+  /** The HTTP status; 0 without an answer. */
+  status_code: number;
 }
 
 /** Reschedules a `scheduled` email. */
@@ -167,15 +295,34 @@ export interface UpdateEmailParams {
 export interface EmailEvent {
   id: string;
   email_id: string;
+  workspace_id: string;
   event_type: string;
   recipient: string;
   metadata?: Record<string, string>;
   occurred_at: string;
 }
 
+/**
+ * An email's attachment. `content` is there from `emails.get`, until the email's content is deleted;
+ * never for an email with more than 10 MB of attachments, which are deleted once it is sent.
+ */
+export interface EmailAttachment {
+  file_id?: string;
+  filename: string;
+  content_type: string;
+  content?: string;
+  content_id?: string;
+  /** Size of the file. Older emails may have none. */
+  size_bytes?: number;
+}
+
 export interface Email {
   id: string;
   workspace_id: string;
+  /** The sender's domain. */
+  domain_id?: string;
+  /** The `Idempotency-Key` it was sent with. */
+  idempotency_key?: string;
   from: string;
   to: string[];
   cc?: string[];
@@ -185,8 +332,9 @@ export interface Email {
   /** The content is deleted 30 days after the email was created, or right after sending with `store_content: false`; `content_purged_at` then says when. */
   html?: string;
   text?: string;
-  attachments?: Attachment[];
-  variables?: Record<string, string>;
+  attachments?: EmailAttachment[];
+  /** Text, numbers and booleans come back as strings, lists and objects as sent. */
+  variables?: Record<string, unknown>;
   headers?: Record<string, string>;
   template_id?: string;
   tags?: Tag[];
@@ -194,7 +342,8 @@ export interface Email {
   /** The `Message-ID` header recipients see, once sent. */
   message_id?: string;
   environment: "live" | "test";
-  transport: "rest_api" | "rest_api_batch" | "smtp_relay";
+  /** `broadcast` is also an automation's email, `broadcast_test` a test of one, `inbox` an email sent from an inbox. */
+  transport: "rest_api" | "rest_api_batch" | "smtp_relay" | "broadcast" | "broadcast_test" | "inbox" | "forward";
   source: "api" | "smtp";
   /** The sending stream, such as `transactional`. */
   stream: string;
@@ -202,12 +351,28 @@ export interface Email {
   /** The API key that sent it; absent for emails sent from the dashboard and broadcasts. */
   api_key_id?: string;
   dkim_signed: boolean;
+  /** The language it was sent with, which chose the template's translation; absent without one. */
+  language?: string;
+  /** The topic it was sent with; absent without one. */
+  topic_id?: string;
+  /** The throttle it was sent with; absent without one. */
+  throttle?: EmailThrottle;
+  /** The digest it was sent with, and how many requests the email stands for; absent without one. */
+  digest?: EmailDigest & { count: number };
+  /** Set when the send said so; absent when the domain's setting decided. */
+  open_tracking?: boolean;
+  /** As `open_tracking`, for clicks. */
+  click_tracking?: boolean;
   events: EmailEvent[];
   scheduled_at?: string;
+  /** When it is no longer sent; absent without a limit. */
+  expires_at?: string;
   sent_at?: string;
   delivered_at?: string;
   created_at: string;
   content_purged_at?: string;
+  /** The message as sent (RFC 5322); only from `emails.get`. */
+  raw_mime?: string;
 }
 
 // Domains
@@ -235,6 +400,8 @@ export interface Domain {
   dns_records: DnsRecord[];
   open_tracking_enabled: boolean;
   click_tracking_enabled: boolean;
+  /** Whether email may go out unencrypted when the receiving server has no TLS (`opportunistic`), or is not delivered then (`enforced`). */
+  tls: "opportunistic" | "enforced";
   /** The domain (or its subdomain) that receives email; empty while inbound is off. */
   inbound_domain: string;
   /** The MX record the inbound domain needs; on a single domain while inbound is on. */
@@ -252,13 +419,27 @@ export interface CreateDomainParams {
    * and hyphens. Defaults to `bounces`; it cannot be changed once the domain is added.
    */
   custom_return_path?: string;
+  /** `enforced`: email is not delivered to servers without TLS. Defaults to `opportunistic`. */
+  tls?: "opportunistic" | "enforced";
 }
 
 export interface UpdateDomainParams {
   open_tracking_enabled?: boolean;
   click_tracking_enabled?: boolean;
+  /** `enforced`: email is not delivered to servers without TLS. */
+  tls?: "opportunistic" | "enforced";
   /** Receive email on this domain or a subdomain of it; `""` turns inbound off. */
   inbound_domain?: string;
+}
+
+export interface DomainConnectLink {
+  object: "connect_link";
+  /** Whether the domain's DNS provider can add the records for you; only Cloudflare for now. */
+  supported: boolean;
+  /** Only when supported: `cloudflare`. */
+  dns_provider?: string;
+  /** Only when supported; empty when DNS has every record. */
+  links?: Array<{ purpose: "mail"; url: string }>;
 }
 
 export interface DomainVerification {
@@ -280,13 +461,13 @@ export interface DomainVerification {
 /**
  * A variable a template declares. A send that leaves it out, or sends it empty, gets `fallback_value`; one
  * without a fallback must be given (`422 missing_template_variable`). A `number` variable takes a number, or a
- * string that is one (`422 invalid_template_variable`).
+ * string that is one, and a `list` variable a list, for `{{#each}}` (`422 invalid_template_variable`).
  */
 export interface TemplateVariable {
   /** Letters, digits and underscores, as in `{{ order_id }}`. */
   key: string;
-  type: "string" | "number";
-  /** Of the variable's type, or `null` for none. */
+  type: "string" | "number" | "list";
+  /** Of the variable's type, or `null` for none, as always for a `list`. */
   fallback_value: string | number | null;
 }
 
@@ -296,15 +477,23 @@ export interface TemplateVariable {
 export interface Template {
   id: string;
   workspace_id: string;
+  /** A `layout` holds what templates share, such as a header and footer, around `{{ @content }}`. */
+  type: "template" | "layout";
   name: string;
   /** Usable wherever the template's ID is; `null` for none. */
   alias: string | null;
+  /** The folder it is kept in, by name; `null` for none. */
+  folder: string | null;
   subject_template: string;
   html_template: string;
   text_template: string;
   variables: TemplateVariable[];
   /** The dashboard's visual editor's blocks and theme; `null` for a template written as HTML. */
   design: Record<string, unknown> | null;
+  /** The content in other languages; an email's `language` chooses one. */
+  translations: TemplateTranslation[];
+  /** The layout the content is sent in; `null` for none. */
+  layout_id: string | null;
   /** `draft` until first published, then `published`. */
   status: "draft" | "published";
   published_at: string | null;
@@ -314,6 +503,38 @@ export interface Template {
   created_at: string;
 }
 
+/** A version a template was published in, as `templates.listVersions` returns it, newest first: the first is the one emails use. */
+export interface TemplateVersionSummary {
+  template_id: string;
+  /** Counts from 1. */
+  version: number;
+  subject_template: string;
+  published_at: string;
+}
+
+/** A published version with its content. */
+export interface TemplateVersion extends TemplateVersionSummary {
+  html_template: string;
+  text_template: string;
+  variables: TemplateVariable[];
+  design: Record<string, unknown> | null;
+  translations: TemplateTranslation[];
+  layout_id: string | null;
+}
+
+/**
+ * A template's content in another language. Without a subject it takes the main one, and without HTML and text the
+ * main body.
+ */
+export interface TemplateTranslation {
+  /** A language tag, such as `id` or `pt-BR`; each language once. */
+  language: string;
+  subject_template: string;
+  html_template: string;
+  text_template: string;
+  design: Record<string, unknown> | null;
+}
+
 export interface CreateTemplateParams {
   name: string;
   /**
@@ -321,6 +542,8 @@ export interface CreateTemplateParams {
    * underscores, such as `reset-password`. On update, `null` or `""` removes it.
    */
   alias?: string | null;
+  /** The folder to keep it in, by name: one line of at most 60 characters. On update, `null` or `""` takes it out. */
+  folder?: string | null;
   subject_template?: string;
   html_template?: string;
   text_template?: string;
@@ -334,10 +557,24 @@ export interface CreateTemplateParams {
    * `html_template` without `design`, or `design: null`, makes it an HTML template.
    */
   design?: Record<string, unknown> | null;
+  /** The content in other languages, at most 50. */
+  translations?: Array<Partial<TemplateTranslation> & { language: string }>;
+  /**
+   * `layout` makes a layout: its HTML and text each need `{{ @content }}` once, where the content of the templates
+   * that use it goes. `template` by default. It cannot change later.
+   */
+  type?: "template" | "layout";
+  /** The layout to send the content in, by its ID or alias. On update, `null` or `""` removes it. */
+  layout_id?: string | null;
 }
 
-/** Changes the draft. Fields left out (or empty) keep their current value; `variables` replaces the list (`[]` clears it). */
-export type UpdateTemplateParams = Partial<CreateTemplateParams>;
+export interface ListTemplatesParams extends ListParams {
+  /** Only templates in this folder. */
+  folder?: string;
+}
+
+/** Changes the draft. Fields left out (or empty) keep their current value; `variables` and `translations` replace the whole list (`[]` clears it). */
+export type UpdateTemplateParams = Partial<Omit<CreateTemplateParams, "type">>;
 
 // Files
 
@@ -447,25 +684,101 @@ export interface InboundEmail {
   credits_used: number;
   /** Set once the content was deleted, 30 days after it arrived. */
   content_purged_at?: string;
+  /** Where it was forwarded, by a rule or by hand; only from `inbound.get`. */
+  forwards?: InboundForward[];
   created_at: string;
+}
+
+/** One time a received email was forwarded, or could not be. */
+export interface InboundForward {
+  to: string[];
+  /** Whether a forwarding rule did it, rather than `inbound.forward` or a person. */
+  automatic: boolean;
+  /** The forwarded email; empty when it could not be sent. */
+  email_id: string;
+  /** The forwarded email's status, or `not_sent`. */
+  status: EmailStatus | "not_sent";
+  /** Why it could not be sent. */
+  error?: string;
+  created_at: string;
+}
+
+export interface ForwardInboundParams {
+  /** One address or up to 50. */
+  to: string | string[];
+  /** An address on a verified domain. By default the address that received the email, under its sender's name. */
+  from?: string;
 }
 
 export interface ListInboundParams extends ListParams {
   q?: string;
 }
 
+// Forwarding rules
+
+/**
+ * Sends the emails received at an address, or at a whole inbound domain, on to other addresses. A
+ * rule with conditions takes only emails that meet both; one without takes those that no other rule
+ * of the recipient took.
+ */
+export interface ForwardingRule {
+  id: string;
+  workspace_id: string;
+  domain_id: string;
+  /** An address, or `*@reply.acme.com` for every address there without a rule of its own. */
+  recipient: string;
+  /** The sender's name or address must contain this, in any case; empty for any sender. */
+  from_contains: string;
+  /** The subject must contain this, in any case; empty for any subject. */
+  subject_contains: string;
+  forward_to: string[];
+  enabled: boolean;
+  /** False when the recipient is no longer on an inbound domain. */
+  receiving: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateForwardingRuleParams {
+  /** An address on one of your inbound domains, or `*@reply.acme.com` for every address there. */
+  recipient: string;
+  /** Only emails whose sender's name or address contains this, in any case, such as `@stripe.com`. Up to 200 characters. */
+  from_contains?: string;
+  /** Only emails whose subject contains this, in any case. Up to 200 characters. */
+  subject_contains?: string;
+  /** One address or up to 5; each gets its own copy. */
+  forward_to: string | string[];
+  /** Default `true`. */
+  enabled?: boolean;
+}
+
+export type UpdateForwardingRuleParams = Partial<Omit<CreateForwardingRuleParams, "recipient">>;
+
 // Webhooks
 
 export type WebhookEventType =
   | "email.sent"
   | "email.delivered"
+  | "email.delivery_delayed"
   | "email.bounced"
   | "email.complained"
   | "email.opened"
   | "email.clicked"
   | "email.failed"
   | "email.received"
+  | ChangeWebhookEventType
   | InboxWebhookEventType;
+
+/** Contacts, domains and suppressions (https://postilon.com/docs/webhooks#contact-domain-and-suppression-events). */
+export type ChangeWebhookEventType =
+  | "contact.created"
+  | "contact.updated"
+  | "contact.deleted"
+  | "domain.created"
+  | "domain.updated"
+  | "domain.deleted"
+  | "suppression.added"
+  | "suppression.removed";
 
 /** What happens in your inboxes (https://postilon.com/docs/webhooks#inbox-events). */
 export type InboxWebhookEventType =
@@ -477,7 +790,13 @@ export type InboxWebhookEventType =
   | "inbox.email.sent"
   | "inbox.thread.folder.updated"
   | "inbox.thread.read.updated"
-  | "inbox.thread.labels.updated";
+  | "inbox.thread.labels.updated"
+  | "inbox.thread.assigned"
+  | "inbox.thread.unassigned"
+  | "inbox.draft.created"
+  | "inbox.draft.updated"
+  | "inbox.draft.deleted"
+  | "inbox.draft.sent";
 
 export interface Webhook {
   id: string;
@@ -489,6 +808,8 @@ export interface Webhook {
   /** `"*"` gets every type, including those added later. */
   subscribed_events: Array<WebhookEventType | "*">;
   is_active: boolean;
+  /** Events are collected for a few seconds and sent as an array of up to 100 in one request. */
+  batch: boolean;
   /** When the endpoint's current run of failed deliveries began; absent after a `2xx`. Postilon turns it off after three days. */
   failing_since?: string;
   /** Why Postilon turned the endpoint off; absent while it is on or when a member turned it off. */
@@ -502,6 +823,8 @@ export interface CreateWebhookParams {
   description?: string;
   /** Leave out to receive every type there is now; `["*"]` also gets those added later. */
   subscribed_events?: Array<WebhookEventType | "*">;
+  /** `true` collects events for up to 5 seconds and posts an array of up to 100 events in one request. */
+  batch?: boolean;
 }
 
 export interface UpdateWebhookParams {
@@ -509,6 +832,8 @@ export interface UpdateWebhookParams {
   description?: string;
   subscribed_events?: Array<WebhookEventType | "*">;
   is_active?: boolean;
+  /** Whether the endpoint gets events in batches. Requests from then on have the new form. */
+  batch?: boolean;
 }
 
 export interface WebhookDelivery {
@@ -517,7 +842,7 @@ export interface WebhookDelivery {
   workspace_id: string;
   url: string;
   event_type: WebhookEventType | "webhook.test";
-  /** The JSON body that was sent, as a string. */
+  /** The event's JSON, as a string. An endpoint with `batch` got it in an array with others. */
   payload: string;
   signature: string;
   response_status: number;
@@ -532,21 +857,29 @@ export interface ListWebhookDeliveriesParams extends ListParams {
   webhook_id?: string;
 }
 
-/** The JSON body Postilon posts to a webhook endpoint. Narrow on `type`. */
+/** The JSON body Postilon posts to a webhook endpoint; one with `batch` gets an array of them. Narrow on `type`. */
 export type WebhookEvent =
   | EmailWebhookEvent
   | InboundWebhookEvent
+  | ContactWebhookEvent
+  | DomainWebhookEvent
+  | SuppressionWebhookEvent
   | InboxWebhookEvent
   | InboxDeletedWebhookEvent
   | InboxEmailWebhookEvent
   | InboxThreadFolderWebhookEvent
   | InboxThreadReadWebhookEvent
   | InboxThreadLabelsWebhookEvent
+  | InboxThreadAssignedWebhookEvent
+  | InboxThreadUnassignedWebhookEvent
+  | InboxDraftWebhookEvent
+  | InboxDraftDeletedWebhookEvent
+  | InboxDraftSentWebhookEvent
   | TestWebhookEvent;
 
 export interface EmailWebhookEvent {
   id: string;
-  type: Exclude<WebhookEventType, "email.received" | InboxWebhookEventType>;
+  type: Exclude<WebhookEventType, "email.received" | ChangeWebhookEventType | InboxWebhookEventType>;
   created_at: string;
   workspace_id: string;
   data: {
@@ -561,6 +894,33 @@ export interface EmailWebhookEvent {
     metadata: Record<string, string> | null;
     tags: Tag[] | null;
   };
+}
+
+/** `contact.*`: `data` is the contact as the API returns it; for `contact.deleted`, as it was. */
+export interface ContactWebhookEvent {
+  id: string;
+  type: "contact.created" | "contact.updated" | "contact.deleted";
+  created_at: string;
+  workspace_id: string;
+  data: Contact;
+}
+
+/** `domain.*`: `data` is the domain as the API returns it; for `domain.deleted`, as it was. */
+export interface DomainWebhookEvent {
+  id: string;
+  type: "domain.created" | "domain.updated" | "domain.deleted";
+  created_at: string;
+  workspace_id: string;
+  data: Domain;
+}
+
+/** `suppression.*`: `data` is the suppression as the API lists it. */
+export interface SuppressionWebhookEvent {
+  id: string;
+  type: "suppression.added" | "suppression.removed";
+  created_at: string;
+  workspace_id: string;
+  data: Suppression;
 }
 
 /** `email.received`: a message arrived on an inbound domain. */
@@ -662,6 +1022,66 @@ export interface InboxThreadLabelsWebhookEvent {
   data: InboxThreadEventData & { added: InboxLabel[]; removed: InboxLabel[] };
 }
 
+export interface InboxThreadAssignedWebhookEvent {
+  id: string;
+  type: "inbox.thread.assigned";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & {
+    assignee_email: string;
+    /** `null` when nobody had the thread. */
+    previous_assignee_email: string | null;
+    /** `null` when an API key assigned it. */
+    assigned_by_email: string | null;
+  };
+}
+
+export interface InboxThreadUnassignedWebhookEvent {
+  id: string;
+  type: "inbox.thread.unassigned";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & { previous_assignee_email: string };
+}
+
+/** The draft without its `html` and `text`; `thread_id` and `thread` only for a reply. */
+export interface InboxDraftWebhookEvent {
+  id: string;
+  type: "inbox.draft.created" | "inbox.draft.updated";
+  created_at: string;
+  workspace_id: string;
+  data: InboxDraftEventData & { draft: Omit<InboxDraft, "object" | "inbox_id" | "html" | "text"> };
+}
+
+export interface InboxDraftDeletedWebhookEvent {
+  id: string;
+  type: "inbox.draft.deleted";
+  created_at: string;
+  workspace_id: string;
+  data: InboxDraftEventData;
+}
+
+/** Follows `inbox.email.sent` for the same email. */
+export interface InboxDraftSentWebhookEvent {
+  id: string;
+  type: "inbox.draft.sent";
+  created_at: string;
+  workspace_id: string;
+  data: InboxThreadEventData & {
+    draft_id: string;
+    draft: Omit<InboxDraft, "object" | "inbox_id" | "html" | "text">;
+    email_id: string;
+  };
+}
+
+export interface InboxDraftEventData {
+  source: "api" | "dashboard";
+  inbox_id: string;
+  draft_id: string;
+  thread_id?: string;
+  thread?: InboxThread;
+}
+
 /** Sent by `webhooks.test` and the dashboard's test button. */
 export interface TestWebhookEvent {
   id: string;
@@ -715,12 +1135,18 @@ export interface AnalyticsParams {
   stream?: string;
   /** The sender's domain, such as `acme.com`. */
   domain?: string;
+  /** A tag as `name:value`, such as `category:receipt`, or a tag's name for all its values. */
+  tag?: string;
+  /** The ID of the template the emails were sent with. */
+  template_id?: string;
 }
 
 export interface AnalyticsCounts {
   sent: number;
   delivered: number;
   opened: number;
+  /** Of `opened`, those only loaded by the email app itself (https://postilon.com/docs/domains#automatic-opens). */
+  machine_opened: number;
   clicked: number;
   bounced: number;
   complained: number;
@@ -745,6 +1171,58 @@ export interface Analytics {
     complained: number;
     rates: { delivered: number; bounced: number; opened: number; complained: number };
   }>;
+  /**
+   * Per mailbox provider of the recipients (Cc and Bcc included), most recipients first; `rates` in
+   * percent of `recipients`. Company domains at Google Workspace count as `gmail`, those at
+   * Microsoft 365 as `outlook`. Emails that were not sent do not count.
+   */
+  providers: Array<{
+    provider: "gmail" | "outlook" | "yahoo" | "icloud" | "other";
+    recipients: number;
+    delivered: number;
+    bounced: number;
+    opened: number;
+    complained: number;
+    rates: { delivered: number; bounced: number; opened: number; complained: number };
+  }>;
+  /**
+   * Per tag, most emails first, at most 100; `rates` in percent of `emails`. An email counts under
+   * each of its tags. The tags Postilon gives the emails of broadcasts and automations are left out.
+   */
+  tags: Array<{
+    name: string;
+    value: string;
+    emails: number;
+    delivered: number;
+    bounced: number;
+    opened: number;
+    clicked: number;
+    complained: number;
+    rates: { delivered: number; bounced: number; opened: number; clicked: number; complained: number };
+  }>;
+  /** Per template, most emails first, at most 100; `rates` in percent of `emails`. */
+  templates: Array<{
+    template_id: string;
+    /** Empty when the template was deleted. */
+    name: string;
+    emails: number;
+    delivered: number;
+    bounced: number;
+    opened: number;
+    clicked: number;
+    complained: number;
+    rates: { delivered: number; bounced: number; opened: number; clicked: number; complained: number };
+  }>;
+  /**
+   * The links clicked in the range, those clicked in most emails first, at most 100. A link is
+   * counted without its query and fragment; links to unsubscribe are left out.
+   */
+  links: Array<{
+    url: string;
+    clicks: number;
+    /** How many emails it was clicked in. */
+    emails: number;
+  }>;
   bounces: { permanent: number; transient: number; undetermined: number; suppressed: number };
 }
 
@@ -764,13 +1242,42 @@ export interface WorkspaceUsage {
 
 // API keys
 
+/** `write` includes `read`. A part that is left out is closed to the key. */
+export type ApiKeyAccess = "read" | "write";
+
+/** What a key with the scope `custom` may do. API keys, credits and workspace settings are always closed to it. */
+export interface ApiKeyPermissions {
+  /** Emails and uploaded files. Sending, also through the SMTP relay, needs `write`. */
+  emails?: ApiKeyAccess;
+  templates?: ApiKeyAccess;
+  domains?: ApiKeyAccess;
+  /** Contacts, contact properties, segments, topics and signup forms. */
+  audience?: ApiKeyAccess;
+  /** Broadcasts and marketing settings. */
+  broadcasts?: ApiKeyAccess;
+  /** Automations and custom events. */
+  automations?: ApiKeyAccess;
+  /** Inboxes, received emails and forwarding rules. */
+  inboxes?: ApiKeyAccess;
+  /** `read` shows the endpoints' signing secrets. */
+  webhooks?: ApiKeyAccess;
+  suppressions?: ApiKeyAccess;
+  streams?: ApiKeyAccess;
+  /** Metrics and analytics. */
+  analytics?: ApiKeyAccess;
+  /** API and SMTP logs, which hold the content of requests to every part of the API. */
+  logs?: ApiKeyAccess;
+}
+
 export interface ApiKey {
   id: string;
   workspace_id: string;
   name: string;
   /** The key's first characters, to tell it apart; the secret is shown only when it is created. */
   key_prefix: string;
-  scope: "full_access" | "sending_access";
+  scope: "full_access" | "sending_access" | "custom";
+  /** Set when `scope` is `custom`. */
+  permissions?: ApiKeyPermissions;
   environment: "live" | "test";
   /** Set: the key sends only from this domain. */
   domain_id?: string;
@@ -778,15 +1285,23 @@ export interface ApiKey {
   stream?: string;
   last_used_at?: string;
   expires_at?: string;
+  /** The key is refused until it is resumed: someone paused it, or it was not used for 90 days in a workspace that pauses such keys. */
+  paused_at?: string;
   revoked_at?: string;
-  status: "active" | "revoked" | "expired";
+  /** Postilon revoked the key because it was found in a public place, such as a public repository. */
+  leaked?: boolean;
+  /** Where it was found, when known. */
+  leaked_url?: string;
+  status: "active" | "paused" | "revoked" | "expired";
   created_at: string;
 }
 
 export interface CreateApiKeyParams {
   name: string;
-  /** Default `full_access`; `sending_access` can only call `/v1/emails`. */
-  scope?: "full_access" | "sending_access";
+  /** Default `full_access`; `sending_access` can only call `/v1/emails`, `custom` only what `permissions` allow. */
+  scope?: "full_access" | "sending_access" | "custom";
+  /** Required when `scope` is `custom`, and only then. */
+  permissions?: ApiKeyPermissions;
   /** Default `live`. */
   environment?: "live" | "test";
   /** Days until the key expires, at most 3650; without it the key never expires. */
@@ -868,6 +1383,8 @@ export interface CreateContactParams {
   properties?: Record<string, PropertyValue>;
   segments?: Array<{ id: string }>;
   topics?: TopicChoice[];
+  /** How the person agreed, kept in the contact's consent records (`contacts.listConsents`). */
+  consent?: Consent;
 }
 
 /** Only the fields given change. `properties` are merged; a `null` value removes one. */
@@ -879,6 +1396,8 @@ export interface UpdateContactParams {
   /** Segments to add the contact to. */
   segments?: Array<{ id: string }>;
   topics?: TopicChoice[];
+  /** How the person agreed, kept in the contact's consent records (`contacts.listConsents`). */
+  consent?: Consent;
 }
 
 export interface ListContactsParams extends ListParams {
@@ -902,6 +1421,44 @@ export interface ContactTopic {
   name: string;
   description: string;
   subscription: Subscription;
+}
+
+/** What you know about how a contact agreed to your email. Give `place`, `text` or both. */
+export interface Consent {
+  /** Where the person agreed, such as `Checkout page`: at most 200 characters. */
+  place?: string;
+  /** The words they agreed to: at most 2,000 characters. */
+  text?: string;
+  /** When, as an RFC 3339 time, if not now. */
+  given_at?: string;
+}
+
+/** One change of a contact's subscriptions: how it came to get your marketing email, or stopped. */
+export interface ContactConsent {
+  subscription: Subscription;
+  /** The topic; `null` for marketing email as a whole (the contact's `unsubscribed`). */
+  topic_id: string | null;
+  /** The topic's name at the time. */
+  topic_name: string | null;
+  /**
+   * What made the change. `form_confirmed` is a signup confirmed by email (double opt-in), `one_click` the
+   * unsubscribe button of the person's mail app.
+   */
+  source:
+    | "api"
+    | "dashboard"
+    | "import"
+    | "form"
+    | "form_confirmed"
+    | "automation"
+    | "preference_page"
+    | "unsubscribe_page"
+    | "one_click";
+  /** The ID of the API key, user, import, form, automation or email. */
+  source_id?: string;
+  /** As given with the request; absent without one. */
+  consent?: Consent;
+  created_at: string;
 }
 
 export interface UpdateContactTopicsParams {
@@ -969,16 +1526,42 @@ export interface UpdateContactPropertyParams {
   fallback_value: PropertyValue | null;
 }
 
+/** Who is in a dynamic segment: one rule, or all (`and`) or any (`or`) of up to 20, nested at most 3 deep. */
+export type SegmentConditions =
+  | {
+      type: "rule";
+      /**
+       * `contact.email`, `contact.first_name`, `contact.last_name`, `contact.unsubscribed`, `contact.created_at`,
+       * `contact.properties.<key>` or `topic.<topic_id>` (`true` when the contact receives it).
+       */
+      field: string;
+      /** `within_days` and `older_than_days` are for `contact.created_at`. */
+      operator: ConditionOperator | "within_days" | "older_than_days";
+      /** Of the field's type; a number of days for `contact.created_at`. Not for `exists` and `is_empty`. */
+      value?: string | number | boolean;
+    }
+  | { type: "and" | "or"; rules: SegmentConditions[] };
+
 export interface Segment {
   id: string;
   name: string;
   contact_count: number;
+  /** The conditions of a dynamic segment; `null` for one filled by hand. */
+  conditions: SegmentConditions | null;
   created_at: string;
 }
 
 export interface SegmentParams {
   /** 1 to 100 characters. */
   name: string;
+  /** Makes the segment dynamic: it holds the contacts that meet them, kept up to date. */
+  conditions?: SegmentConditions;
+}
+
+export interface UpdateSegmentParams {
+  name?: string;
+  /** Replaces a dynamic segment's conditions; refused for a segment filled by hand. */
+  conditions?: SegmentConditions;
 }
 
 export interface ListSegmentContactsParams extends ListParams {
@@ -1009,6 +1592,101 @@ export interface UpdateTopicParams {
   name?: string;
   description?: string;
   visibility?: Topic["visibility"];
+}
+
+export interface FormField {
+  /** `email` (every form has it), `first_name`, `last_name` or a contact property's key. */
+  key: string;
+  label: string;
+  type: ContactProperty["type"];
+  required: boolean;
+}
+
+/** The email that asks someone to confirm their signup, and what the form says meanwhile. */
+export interface FormConfirmation {
+  /** An address on a verified domain, such as `Acme <news@acme.com>`. */
+  from: string;
+  subject: string;
+  text: string;
+  button_label: string;
+  /** Shown after a signup, until it is confirmed. */
+  pending_message: string;
+}
+
+/** A public page, and an address for your own HTML form, that adds people to the Audience. */
+export interface Form {
+  id: string;
+  name: string;
+  /** A `paused` form takes no signups. */
+  status: "active" | "paused";
+  title: string;
+  description: string;
+  fields: FormField[];
+  button_label: string;
+  success_message: string;
+  /** Where people go after signing up, or after confirming; empty for the success message. */
+  redirect_url: string;
+  /** The segments people are added to. */
+  segment_ids: string[];
+  /** The topics people are subscribed to. */
+  topic_ids: string[];
+  /** Whether people must confirm from an email before they become a contact. */
+  double_opt_in: boolean;
+  confirmation: FormConfirmation;
+  /** The form's page, which also takes its signups. */
+  url: string;
+  /** People who signed up; with double opt-in, those who confirmed. */
+  signups: number;
+  /** Signups that wait for their confirmation; deleted after 7 days. */
+  pending: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FormFieldParams {
+  /** `email`, `first_name`, `last_name` or a contact property's key. */
+  key: string;
+  label?: string;
+  required?: boolean;
+}
+
+export interface UpdateFormParams {
+  /** For you; people see `title`. */
+  name?: string;
+  status?: Form["status"];
+  title?: string;
+  description?: string;
+  /** Replaces every field. The email address is added when it is left out. At most 20. */
+  fields?: FormFieldParams[];
+  button_label?: string;
+  success_message?: string;
+  redirect_url?: string;
+  /** Segments filled by hand; dynamic ones are refused. */
+  segment_ids?: string[];
+  topic_ids?: string[];
+  /** Defaults to `true`, which needs `confirmation.from` while the form is active. */
+  double_opt_in?: boolean;
+  confirmation?: Partial<FormConfirmation>;
+}
+
+export interface CreateFormParams extends UpdateFormParams {
+  name: string;
+}
+
+/** The latest signup of an address with a form. */
+export interface FormSubmission {
+  email: string;
+  /** What the person filled in, by field key. */
+  fields: Record<string, PropertyValue>;
+  status: "pending" | "confirmed";
+  /** The contact, once confirmed. */
+  contact_id: string | null;
+  submitted_at: string;
+  confirmed_at: string | null;
+}
+
+export interface ListFormSubmissionsParams extends ListParams {
+  status?: FormSubmission["status"];
 }
 
 export interface MarketingUsage {
@@ -1054,25 +1732,66 @@ export interface Broadcast {
   /** The dashboard's visual editor's blocks and theme; `null` for HTML written by hand. */
   design: Record<string, unknown> | null;
   status: "draft" | "scheduled" | "sending" | "sent" | "canceled";
-  /** Why a scheduled broadcast went back to draft unsent; empty otherwise. */
+  /**
+   * Why a scheduled broadcast went back to draft unsent, or why a sent A/B test's winner did not go
+   * to the rest of the segment; empty otherwise.
+   */
   status_reason: "" | "card_required" | "contacts_over_limit" | "marketing_limit_reached" | (string & {});
+  /** `null` without an A/B test. */
+  ab_test: BroadcastABTest | null;
   scheduled_at: string | null;
   sent_at: string | null;
   recipients: number;
   created_at: string;
   updated_at: string;
   /** On `broadcasts.get` once sent. */
-  stats?: {
-    recipients: number;
-    delivered: number;
-    opened: number;
-    clicked: number;
-    bounced: number;
-    complained: number;
-    unsubscribed: number;
-    failed: number;
-    canceled: number;
-  };
+  stats?: BroadcastStats;
+}
+
+/** A broadcast's emails by outcome. */
+export interface BroadcastStats {
+  recipients: number;
+  delivered: number;
+  opened: number;
+  /** Of `opened`, those only loaded by the email app itself (https://postilon.com/docs/domains#automatic-opens). */
+  machine_opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  unsubscribed: number;
+  failed: number;
+  canceled: number;
+}
+
+/**
+ * Version B of a broadcast, and how it is tested: a sample of the segment gets version A (the
+ * broadcast's own subject and preview text) or B, half each, and the better one goes to the rest.
+ */
+export interface BroadcastABTestParams {
+  /** Version B's subject; left out or empty, the same as version A's. */
+  subject?: string;
+  /** Version B's preview text; left out or empty, the same as version A's. */
+  preview_text?: string;
+  /** How much of the segment the test goes to, 10 to 100; 20 by default. With 100, all of it gets A or B. */
+  sample_percent?: number;
+  /** What the better version has more of; `opened` by default. */
+  metric?: "opened" | "clicked";
+  /** Hours from the test to choosing the winner, 1 to 72; 4 by default. */
+  wait_hours?: number;
+}
+
+export interface BroadcastABTest {
+  subject: string;
+  preview_text: string;
+  sample_percent: number;
+  metric: "opened" | "clicked";
+  wait_hours: number;
+  /** When the winner is chosen; `null` until the test is sent. The broadcast is `sending` until then. */
+  winner_at: string | null;
+  /** Empty until it is chosen. */
+  winner: "" | "a" | "b";
+  /** The test's own emails, on `broadcasts.get` once sent. */
+  stats?: { a: BroadcastStats; b: BroadcastStats };
 }
 
 /** Fields left out keep their value. `html` must link to `{{ unsubscribe_url }}` before sending. */
@@ -1092,6 +1811,8 @@ export interface UpdateBroadcastParams {
   text?: string;
   /** `null` removes the visual editor's design. */
   design?: Record<string, unknown> | null;
+  /** Replaces the whole A/B test; `null` removes it. */
+  ab_test?: BroadcastABTestParams | null;
 }
 
 export interface CreateBroadcastParams extends UpdateBroadcastParams {
@@ -1251,6 +1972,14 @@ export interface TopicUpdateStepConfig {
  */
 export type SkipRepeatsStepConfig = { skip: "for"; duration: string } | { skip: "always" };
 
+/** An event that ends the contact's runs early, as `exited`: once an order is paid, no more cart reminders. */
+export interface AutomationExitEvent {
+  /** Such as `order.paid`. */
+  event_name: string;
+  /** Which events count, read as a `wait_for_event` step's `filter_rule`. */
+  filter_rule?: AutomationCondition;
+}
+
 /** A condition's two branches, each its own list of steps (nested at most 5 deep); an empty one ends the run. */
 export interface AutomationStepBranches {
   condition_met: AutomationStep[];
@@ -1264,6 +1993,8 @@ export interface Automation {
   trigger: AutomationTrigger;
   /** In lists, each step's `config` is empty. */
   steps: AutomationStep[];
+  /** The events that end a contact's run early. */
+  exit_events: AutomationExitEvent[];
   activated_at: string | null;
   created_at: string;
   updated_at: string;
@@ -1276,6 +2007,8 @@ export interface Automation {
     canceled: number;
     skipped: number;
     quota_exceeded: number;
+    /** Ended by an exit event. */
+    exited: number;
     emails: number;
   };
 }
@@ -1285,6 +2018,8 @@ export interface UpdateAutomationParams {
   name?: string;
   trigger?: AutomationTrigger;
   steps?: AutomationStep[];
+  /** At most 5; `[]` removes them. */
+  exit_events?: AutomationExitEvent[];
 }
 
 export interface CreateAutomationParams extends UpdateAutomationParams {
@@ -1296,7 +2031,7 @@ export interface ListAutomationsParams extends ListParams {
   status?: Automation["status"];
 }
 
-export type AutomationRunStatus = "running" | "completed" | "failed" | "canceled" | "skipped" | "quota_exceeded";
+export type AutomationRunStatus = "running" | "completed" | "failed" | "canceled" | "skipped" | "quota_exceeded" | "exited";
 
 export interface AutomationRun {
   id: string;
@@ -1304,8 +2039,10 @@ export interface AutomationRun {
   contact_id: string;
   email: string;
   status: AutomationRunStatus;
-  /** Such as `contact_deleted`, `skip_repeats`, `marketing_limit_reached`, `card_required` or `internal_error`. */
+  /** Such as `contact_deleted`, `skip_repeats`, `exit_event`, `marketing_limit_reached`, `card_required` or `internal_error`. */
   status_reason?: string;
+  /** The exit event that ended an `exited` run. */
+  exit_event?: string;
   /** The key of the step it is at. */
   current_step: string;
   /** The triggering event's payload. */
@@ -1317,7 +2054,7 @@ export interface AutomationRun {
     status: "completed" | "skipped" | "waiting" | "failed";
     /**
      * Such as `contact_deleted`, `already_in_segment`, `no_change`, `segment_not_found`, `topic_not_found`,
-     * `property_not_found`, `property_type_mismatch`, `skip_repeats`, or for `wait_for_event` `received` or `timed_out`.
+     * `property_not_found`, `property_type_mismatch`, `skip_repeats`, `exit_event`, or for `wait_for_event` `received` or `timed_out`.
      */
     reason?: string;
     /** The branch a condition with branches took. */
@@ -1465,6 +2202,8 @@ export interface InboxThread {
   folder: InboxFolder;
   labels: InboxLabel[];
   read: boolean;
+  /** The member it is assigned to; `null` for nobody. */
+  assignee_email: string | null;
   /** From the latest message. */
   from: string;
   to: string[];
@@ -1483,6 +2222,8 @@ export interface ListThreadsParams extends ListParams {
   /** Label IDs; a thread with any of them matches. */
   labels?: string | string[];
   read?: boolean;
+  /** A member's email address, or `none` for the threads assigned to nobody. */
+  assignee?: string;
   q?: string;
 }
 
@@ -1495,6 +2236,8 @@ export interface UpdateThreadParams {
   read?: boolean;
   /** `sent` is set by Postilon only. */
   folder?: Exclude<InboxFolder, "sent">;
+  /** The email address of an active member; `null` or `""` assigns the thread to nobody. */
+  assignee_email?: string | null;
 }
 
 /** A message in a thread: received (`inb_…`) or sent (`msg_…`). */
@@ -1514,6 +2257,8 @@ export interface InboxMessage {
   /** Download a received one with `inbound.attachment(id, index)`. */
   attachments: Array<{ index: number; filename: string; content_type: string; size?: number }>;
   read: boolean;
+  /** The message of the thread that a sent one forwards. */
+  forwarded_email_id?: string;
   /** A sent message's delivery status. */
   status?: EmailStatus;
   content_purged_at?: string;
@@ -1540,6 +2285,64 @@ export interface ReplyInboxEmailParams {
   /** Also copy the message's other recipients. */
   reply_all?: boolean;
   attachments?: Attachment[];
+}
+
+export interface ForwardInboxEmailParams {
+  to: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  /** Defaults to `Fwd:` and the message's subject. */
+  subject?: string;
+  /** A note above the forwarded message. */
+  html?: string;
+  text?: string;
+  /** Files besides those of the message, which are always sent. */
+  attachments?: Attachment[];
+}
+
+/** An email the inbox has not sent yet. Every member of the workspace sees it. */
+export interface InboxDraft {
+  object: "inbox_draft";
+  id: string;
+  inbox_id: string;
+  /** `reply` answers `reply_to_email_id` in `thread_id`; `standalone` starts a thread. */
+  type: "reply" | "standalone";
+  thread_id: string | null;
+  reply_to_email_id: string | null;
+  /** Also send a reply to the message's other recipients. */
+  reply_all: boolean;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  html: string;
+  text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ListInboxDraftsParams extends ListParams {
+  /** Only the drafts that answer messages of this thread. */
+  thread_id?: string;
+}
+
+export interface UpdateInboxDraftParams {
+  /** Addresses are checked when the draft is sent. */
+  to?: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  subject?: string;
+  /** Giving `html` or `text` replaces both. */
+  html?: string;
+  text?: string;
+  /** Only for a reply. */
+  reply_all?: boolean;
+}
+
+export interface CreateInboxDraftParams extends UpdateInboxDraftParams {
+  /** With `reply_to_email_id`: the thread and the message in it that the draft answers. */
+  thread_id?: string;
+  reply_to_email_id?: string;
 }
 
 export interface InboxEmailResponse extends SendEmailResponse {

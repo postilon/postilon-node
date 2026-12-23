@@ -11,6 +11,8 @@ export type {
   Emails,
   Events,
   Files,
+  Forms,
+  ForwardingRules,
   Inbound,
   Inboxes,
   Marketing,

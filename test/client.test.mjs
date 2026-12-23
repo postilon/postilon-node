@@ -68,6 +68,17 @@ describe("requests", () => {
     assert.ok(!("idempotencyKey" in call.body) && !("idempotency_key" in call.body));
   });
 
+  it("sends a batch's validation mode and Idempotency-Key as headers", async () => {
+    const answer = { object: "batch_result", count: 0, data: [], errors: [{ index: 0, code: "validation_error", message: "m" }] };
+    const calls = mockFetch(() => json(202, answer));
+    const emails = [{ from: "a@acme.com", to: "b", subject: "s", text: "t" }];
+    const client = new Postilon(KEY);
+    assert.deepEqual(await client.emails.sendBatch(emails, { batchValidation: "permissive", idempotencyKey: "batch-1" }), answer);
+    await client.emails.sendBatch(emails);
+    assert.deepEqual(calls.map((c) => [c.headers.get("x-batch-validation"), c.headers.get("idempotency-key")]), [["permissive", "batch-1"], [null, null]]);
+    assert.deepEqual(calls[0].body, emails);
+  });
+
   it("leaves out Idempotency-Key when none is given", async () => {
     const calls = mockFetch(() => json(202, {}));
     await new Postilon(KEY).emails.send({ from: "a@acme.com", to: "b@example.com", subject: "s" });
@@ -113,7 +124,8 @@ describe("requests", () => {
 
   // [description, call, method, path, body]
   const routes = [
-    ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9 } }] }],
+    ["emails.check", (p) => p.emails.check({ subject: "Hi", html: "<p>Hi</p>" }), "POST", "/v1/emails/check", { subject: "Hi", html: "<p>Hi</p>" }],
+    ["emails.sendBatch", (p) => p.emails.sendBatch({ from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9, items: [{ name: "Shirt" }] } }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", stream: "receipts", batch: [{ to: "b@example.com", variables: { n: "1", total: 19.9, items: [{ name: "Shirt" }] } }] }],
     ["emails.sendBatch scheduled", (p) => p.emails.sendBatch({ from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", batch: [{ to: "b@example.com", scheduled_at: "tomorrow at 9am" }] }],
     ["emails.sendBatch list of emails", (p) => p.emails.sendBatch([
       { from: "a@acme.com", to: ["b@example.com"], cc: "c@example.com", subject: "Receipt", html: "<p>Hi</p>", tags: [{ name: "kind", value: "receipt" }] },
@@ -136,6 +148,7 @@ describe("requests", () => {
     ["domains.list", (p) => p.domains.list(), "GET", "/v1/domains"],
     ["domains.get", (p) => p.domains.get("dom_1"), "GET", "/v1/domains/dom_1"],
     ["domains.verify", (p) => p.domains.verify("dom_1"), "POST", "/v1/domains/dom_1/verify"],
+    ["domains.update tls", (p) => p.domains.update("dom_1", { tls: "enforced" }), "PATCH", "/v1/domains/dom_1", { tls: "enforced" }],
     ["domains.update", (p) => p.domains.update("dom_1", { open_tracking_enabled: false }), "PATCH", "/v1/domains/dom_1", { open_tracking_enabled: false }],
     ["domains.delete", (p) => p.domains.delete("dom_1"), "DELETE", "/v1/domains/dom_1"],
     ["templates.create", (p) => p.templates.create({ name: "Welcome", subject_template: "Hi {{ name }}" }), "POST", "/v1/templates", { name: "Welcome", subject_template: "Hi {{ name }}" }],
@@ -148,8 +161,13 @@ describe("requests", () => {
     ["templates.publish", (p) => p.templates.publish("tmpl_1"), "POST", "/v1/templates/tmpl_1/publish"],
     ["templates.create alias", (p) => p.templates.create({ name: "Reset", alias: "reset-password" }), "POST", "/v1/templates", { name: "Reset", alias: "reset-password" }],
     ["templates.get by alias", (p) => p.templates.get("reset-password"), "GET", "/v1/templates/reset-password"],
+    ["templates.create layout", (p) => p.templates.create({ name: "Brand", type: "layout", html_template: "<div>{{ @content }}</div>" }), "POST", "/v1/templates", { name: "Brand", type: "layout", html_template: "<div>{{ @content }}</div>" }],
+    ["templates.update layout_id", (p) => p.templates.update("tmpl_1", { layout_id: "tmpl_2" }), "PATCH", "/v1/templates/tmpl_1", { layout_id: "tmpl_2" }],
     ["templates.update alias null", (p) => p.templates.update("reset-password", { alias: null }), "PATCH", "/v1/templates/reset-password", { alias: null }],
     ["templates.duplicate", (p) => p.templates.duplicate("tmpl_1"), "POST", "/v1/templates/tmpl_1/duplicate"],
+    ["templates.listVersions", (p) => p.templates.listVersions("tmpl_1", { limit: 5 }), "GET", "/v1/templates/tmpl_1/versions?limit=5"],
+    ["templates.getVersion", (p) => p.templates.getVersion("tmpl_1", 2), "GET", "/v1/templates/tmpl_1/versions/2"],
+    ["templates.restoreVersion", (p) => p.templates.restoreVersion("tmpl_1", 2), "POST", "/v1/templates/tmpl_1/versions/2/restore"],
     ["templates.delete", (p) => p.templates.delete("tmpl_1"), "DELETE", "/v1/templates/tmpl_1"],
     ["files.upload", (p) => p.files.upload({ filename: "a.pdf", content_type: "application/pdf", content: "JVBERi0=" }), "POST", "/v1/files", { filename: "a.pdf", content_type: "application/pdf", content: "JVBERi0=" }],
     ["files.list", (p) => p.files.list(), "GET", "/v1/files"],
@@ -174,12 +192,13 @@ describe("requests", () => {
     ["webhooks.listEventTypes", (p) => p.webhooks.listEventTypes(), "GET", "/v1/webhooks/events"],
     ["webhooks.listDeliveries", (p) => p.webhooks.listDeliveries({ webhook_id: "wh_1" }), "GET", "/v1/webhooks/deliveries?webhook_id=wh_1"],
     ["webhooks.replayDelivery", (p) => p.webhooks.replayDelivery("whd_1"), "POST", "/v1/webhooks/deliveries/whd_1/replay"],
+    ["domains.getConnectLink", (p) => p.domains.getConnectLink("dom_1"), "GET", "/v1/domains/dom_1/connect-link"],
     ["domains.getTracking", (p) => p.domains.getTracking("dom_1"), "GET", "/v1/domains/dom_1/tracking"],
     ["domains.setTracking", (p) => p.domains.setTracking("dom_1", { subdomain: "links" }), "PUT", "/v1/domains/dom_1/tracking", { subdomain: "links" }],
     ["domains.verifyTracking", (p) => p.domains.verifyTracking("dom_1"), "POST", "/v1/domains/dom_1/tracking/verify"],
     ["domains.deleteTracking", (p) => p.domains.deleteTracking("dom_1"), "DELETE", "/v1/domains/dom_1/tracking"],
     ["analytics.get", (p) => p.analytics.get(), "GET", "/v1/analytics"],
-    ["analytics.get with filters", (p) => p.analytics.get({ from: "2026-12-01", to: "2026-12-07", tz: "Asia/Jakarta", status: "bounced", source: "api", stream: "receipts", domain: "acme.com" }), "GET", "/v1/analytics?from=2026-12-01&to=2026-12-07&tz=Asia%2FJakarta&status=bounced&source=api&stream=receipts&domain=acme.com"],
+    ["analytics.get with filters", (p) => p.analytics.get({ from: "2026-12-01", to: "2026-12-07", tz: "Asia/Jakarta", status: "bounced", source: "api", stream: "receipts", domain: "acme.com", tag: "category:receipt", template_id: "tmpl_1" }), "GET", "/v1/analytics?from=2026-12-01&to=2026-12-07&tz=Asia%2FJakarta&status=bounced&source=api&stream=receipts&domain=acme.com&tag=category%3Areceipt&template_id=tmpl_1"],
     ["contacts.create", (p) => p.contacts.create({ email: "jane@example.com", first_name: "Jane", properties: { plan: "pro", seats: 5 }, segments: [{ id: "seg_1" }], topics: [{ id: "top_1", subscription: "opt_in" }] }), "POST", "/v1/contacts", { email: "jane@example.com", first_name: "Jane", properties: { plan: "pro", seats: 5 }, segments: [{ id: "seg_1" }], topics: [{ id: "top_1", subscription: "opt_in" }] }],
     ["contacts.list", (p) => p.contacts.list({ q: "jane", segment_id: "seg_1", limit: 10, offset: 20 }), "GET", "/v1/contacts?q=jane&segment_id=seg_1&limit=10&offset=20"],
     ["contacts.get by email", (p) => p.contacts.get("jane@example.com"), "GET", "/v1/contacts/jane%40example.com"],
@@ -198,6 +217,8 @@ describe("requests", () => {
     ["contactProperties.update", (p) => p.contactProperties.update("prop_1", { fallback_value: null }), "PATCH", "/v1/contact-properties/prop_1", { fallback_value: null }],
     ["contactProperties.delete", (p) => p.contactProperties.delete("prop_1"), "DELETE", "/v1/contact-properties/prop_1"],
     ["segments.create", (p) => p.segments.create({ name: "Customers" }), "POST", "/v1/segments", { name: "Customers" }],
+    ["segments.create with conditions", (p) => p.segments.create({ name: "Pro", conditions: { type: "rule", field: "contact.properties.plan", operator: "eq", value: "pro" } }), "POST", "/v1/segments", { name: "Pro", conditions: { type: "rule", field: "contact.properties.plan", operator: "eq", value: "pro" } }],
+    ["segments.preview", (p) => p.segments.preview({ type: "rule", field: "contact.created_at", operator: "within_days", value: 30 }), "POST", "/v1/segments/preview", { conditions: { type: "rule", field: "contact.created_at", operator: "within_days", value: 30 } }],
     ["segments.list", (p) => p.segments.list(), "GET", "/v1/segments"],
     ["segments.get", (p) => p.segments.get("seg_1"), "GET", "/v1/segments/seg_1"],
     ["segments.update", (p) => p.segments.update("seg_1", { name: "Paying customers" }), "PATCH", "/v1/segments/seg_1", { name: "Paying customers" }],
@@ -207,6 +228,18 @@ describe("requests", () => {
     ["topics.list", (p) => p.topics.list(), "GET", "/v1/topics"],
     ["topics.get", (p) => p.topics.get("top_1"), "GET", "/v1/topics/top_1"],
     ["topics.update", (p) => p.topics.update("top_1", { description: "Monthly" }), "PATCH", "/v1/topics/top_1", { description: "Monthly" }],
+    ["inbound.forward", (p) => p.inbound.forward("inb_1", { to: ["jane@example.com"], from: "desk@acme.com" }), "POST", "/v1/inbound/inb_1/forward", { to: ["jane@example.com"], from: "desk@acme.com" }],
+    ["forwardingRules.create", (p) => p.forwardingRules.create({ recipient: "support@reply.acme.com", forward_to: "team@acme.com" }), "POST", "/v1/forwarding-rules", { recipient: "support@reply.acme.com", forward_to: "team@acme.com" }],
+    ["forwardingRules.list", (p) => p.forwardingRules.list(), "GET", "/v1/forwarding-rules"],
+    ["forwardingRules.get", (p) => p.forwardingRules.get("fwd_1"), "GET", "/v1/forwarding-rules/fwd_1"],
+    ["forwardingRules.update", (p) => p.forwardingRules.update("fwd_1", { from_contains: "@stripe.com", enabled: false }), "PATCH", "/v1/forwarding-rules/fwd_1", { from_contains: "@stripe.com", enabled: false }],
+    ["forwardingRules.delete", (p) => p.forwardingRules.delete("fwd_1"), "DELETE", "/v1/forwarding-rules/fwd_1"],
+    ["forms.create", (p) => p.forms.create({ name: "Newsletter", fields: [{ key: "first_name", label: "Name" }], segment_ids: ["seg_1"], confirmation: { from: "news@acme.com" } }), "POST", "/v1/forms", { name: "Newsletter", fields: [{ key: "first_name", label: "Name" }], segment_ids: ["seg_1"], confirmation: { from: "news@acme.com" } }],
+    ["forms.list", (p) => p.forms.list(), "GET", "/v1/forms"],
+    ["forms.get", (p) => p.forms.get("frm_1"), "GET", "/v1/forms/frm_1"],
+    ["forms.update", (p) => p.forms.update("frm_1", { status: "paused" }), "PATCH", "/v1/forms/frm_1", { status: "paused" }],
+    ["forms.delete", (p) => p.forms.delete("frm_1"), "DELETE", "/v1/forms/frm_1"],
+    ["forms.listSubmissions", (p) => p.forms.listSubmissions("frm_1", { status: "pending", limit: 5 }), "GET", "/v1/forms/frm_1/submissions?status=pending&limit=5"],
     ["topics.delete", (p) => p.topics.delete("top_1"), "DELETE", "/v1/topics/top_1"],
     ["marketing.usage", (p) => p.marketing.usage(), "GET", "/v1/marketing/usage"],
     ["marketing.getSettings", (p) => p.marketing.getSettings(), "GET", "/v1/marketing/settings"],
@@ -215,6 +248,7 @@ describe("requests", () => {
     ["broadcasts.list", (p) => p.broadcasts.list({ limit: 10 }), "GET", "/v1/broadcasts?limit=10"],
     ["broadcasts.get", (p) => p.broadcasts.get("bc_1"), "GET", "/v1/broadcasts/bc_1"],
     ["broadcasts.update", (p) => p.broadcasts.update("bc_1", { subject: "Hi", design: null }), "PATCH", "/v1/broadcasts/bc_1", { subject: "Hi", design: null }],
+    ["broadcasts.update ab_test", (p) => p.broadcasts.update("bc_1", { ab_test: { subject: "Or this?", sample_percent: 40 } }), "PATCH", "/v1/broadcasts/bc_1", { ab_test: { subject: "Or this?", sample_percent: 40 } }],
     ["broadcasts.update reply_to list", (p) => p.broadcasts.update("bc_1", { reply_to: ["r@acme.com", "s@acme.com"] }), "PATCH", "/v1/broadcasts/bc_1", { reply_to: ["r@acme.com", "s@acme.com"] }],
     ["broadcasts.delete", (p) => p.broadcasts.delete("bc_1"), "DELETE", "/v1/broadcasts/bc_1"],
     ["broadcasts.send now", (p) => p.broadcasts.send("bc_1"), "POST", "/v1/broadcasts/bc_1/send", {}],
@@ -227,6 +261,7 @@ describe("requests", () => {
     ["automations.list", (p) => p.automations.list({ status: "paused" }), "GET", "/v1/automations?status=paused"],
     ["automations.get", (p) => p.automations.get("aut_1"), "GET", "/v1/automations/aut_1"],
     ["automations.update", (p) => p.automations.update("aut_1", { name: "Welcome series" }), "PATCH", "/v1/automations/aut_1", { name: "Welcome series" }],
+    ["automations.update exit events", (p) => p.automations.update("aut_1", { exit_events: [{ event_name: "order.paid", filter_rule: { type: "rule", field: "event.cart_id", operator: "eq", value: { var: "event.cart_id" } } }] }), "PATCH", "/v1/automations/aut_1", { exit_events: [{ event_name: "order.paid", filter_rule: { type: "rule", field: "event.cart_id", operator: "eq", value: { var: "event.cart_id" } } }] }],
     ["automations.delete", (p) => p.automations.delete("aut_1"), "DELETE", "/v1/automations/aut_1"],
     ["automations.activate", (p) => p.automations.activate("aut_1"), "POST", "/v1/automations/aut_1/activate"],
     ["automations.pause", (p) => p.automations.pause("aut_1"), "POST", "/v1/automations/aut_1/pause"],
@@ -239,6 +274,8 @@ describe("requests", () => {
     ["automations.getRun", (p) => p.automations.getRun("aut_1", "run_1"), "GET", "/v1/automations/aut_1/runs/run_1"],
     ["automations.cancelRun", (p) => p.automations.cancelRun("aut_1", "run_1"), "POST", "/v1/automations/aut_1/runs/run_1/cancel"],
     ["automations.retryRun", (p) => p.automations.retryRun("aut_1", "run_1"), "POST", "/v1/automations/aut_1/runs/run_1/retry"],
+    ["templates.update translations", (p) => p.templates.update("tmpl_1", { translations: [{ language: "id", subject_template: "Halo" }] }), "PATCH", "/v1/templates/tmpl_1", { translations: [{ language: "id", subject_template: "Halo" }] }],
+    ["emails.sendBatch languages", (p) => p.emails.sendBatch({ from: "a@acme.com", template_id: "tmpl_1", batch: [{ to: "b@example.com", language: "id" }] }), "POST", "/v1/emails/batch", { from: "a@acme.com", template_id: "tmpl_1", batch: [{ to: "b@example.com", language: "id" }] }],
     ["events.create", (p) => p.events.create({ name: "user.created", schema: { plan: "string" } }), "POST", "/v1/events", { name: "user.created", schema: { plan: "string" } }],
     ["events.list", (p) => p.events.list(), "GET", "/v1/events"],
     ["events.get by name", (p) => p.events.get("user.created"), "GET", "/v1/events/user.created"],
@@ -258,6 +295,14 @@ describe("requests", () => {
     ["inboxes.deleteThread", (p) => p.inboxes.deleteThread("ibx_1", "thr_1"), "DELETE", "/v1/inboxes/ibx_1/threads/thr_1"],
     ["inboxes.listThreadEmails", (p) => p.inboxes.listThreadEmails("ibx_1", "thr_1"), "GET", "/v1/inboxes/ibx_1/threads/thr_1/emails"],
     ["inboxes.getThreadEmail", (p) => p.inboxes.getThreadEmail("ibx_1", "thr_1", "inb_1"), "GET", "/v1/inboxes/ibx_1/threads/thr_1/emails/inb_1"],
+    ["inboxes.listThreads of a member", (p) => p.inboxes.listThreads("ibx_1", { assignee: "ann@acme.com" }), "GET", "/v1/inboxes/ibx_1/threads?assignee=ann%40acme.com"],
+    ["inboxes.updateThread assignee", (p) => p.inboxes.updateThread("ibx_1", "thr_1", { assignee_email: null }), "PATCH", "/v1/inboxes/ibx_1/threads/thr_1", { assignee_email: null }],
+    ["inboxes.createDraft", (p) => p.inboxes.createDraft("ibx_1", { thread_id: "thr_1", reply_to_email_id: "inb_1", text: "Thanks", reply_all: true }), "POST", "/v1/inboxes/ibx_1/drafts", { thread_id: "thr_1", reply_to_email_id: "inb_1", text: "Thanks", reply_all: true }],
+    ["inboxes.listDrafts", (p) => p.inboxes.listDrafts("ibx_1", { thread_id: "thr_1", limit: 10 }), "GET", "/v1/inboxes/ibx_1/drafts?thread_id=thr_1&limit=10"],
+    ["inboxes.getDraft", (p) => p.inboxes.getDraft("ibx_1", "drf_1"), "GET", "/v1/inboxes/ibx_1/drafts/drf_1"],
+    ["inboxes.updateDraft", (p) => p.inboxes.updateDraft("ibx_1", "drf_1", { to: ["jane@example.com"], subject: "Hello" }), "PATCH", "/v1/inboxes/ibx_1/drafts/drf_1", { to: ["jane@example.com"], subject: "Hello" }],
+    ["inboxes.deleteDraft", (p) => p.inboxes.deleteDraft("ibx_1", "drf_1"), "DELETE", "/v1/inboxes/ibx_1/drafts/drf_1"],
+    ["inboxes.sendDraft", (p) => p.inboxes.sendDraft("ibx_1", "drf_1"), "POST", "/v1/inboxes/ibx_1/drafts/drf_1/send"],
     ["inboxes.addThreadLabels", (p) => p.inboxes.addThreadLabels("ibx_1", "thr_1", ["lbl_1"]), "POST", "/v1/inboxes/ibx_1/threads/thr_1/labels", { labels: ["lbl_1"] }],
     ["inboxes.setThreadLabels", (p) => p.inboxes.setThreadLabels("ibx_1", "thr_1", []), "PUT", "/v1/inboxes/ibx_1/threads/thr_1/labels", { labels: [] }],
     ["inboxes.removeThreadLabel", (p) => p.inboxes.removeThreadLabel("ibx_1", "thr_1", "lbl_1"), "DELETE", "/v1/inboxes/ibx_1/threads/thr_1/labels/lbl_1"],
@@ -267,6 +312,8 @@ describe("requests", () => {
     ["inboxes.deleteLabel", (p) => p.inboxes.deleteLabel("ibx_1", "lbl_1"), "DELETE", "/v1/inboxes/ibx_1/labels/lbl_1"],
     ["apiKeys.create", (p) => p.apiKeys.create({ name: "Production", scope: "sending_access", environment: "live", expires_in_days: 90, domain_id: "dom_1", stream: "receipts" }), "POST", "/v1/api-keys", { name: "Production", scope: "sending_access", environment: "live", expires_in_days: 90, domain_id: "dom_1", stream: "receipts" }],
     ["apiKeys.list", (p) => p.apiKeys.list({ limit: 10 }), "GET", "/v1/api-keys?limit=10"],
+    ["apiKeys.pause", (p) => p.apiKeys.pause("key_1"), "POST", "/v1/api-keys/key_1/pause"],
+    ["apiKeys.resume", (p) => p.apiKeys.resume("key_1"), "POST", "/v1/api-keys/key_1/resume"],
     ["apiKeys.revoke", (p) => p.apiKeys.revoke("key_1"), "POST", "/v1/api-keys/key_1/revoke"],
     ["apiKeys.delete", (p) => p.apiKeys.delete("key_1"), "DELETE", "/v1/api-keys/key_1"],
     ["credits.get", (p) => p.credits.get(), "GET", "/v1/credits"],
@@ -289,6 +336,17 @@ describe("requests", () => {
   }
 });
 
+describe("contact export", () => {
+  it("downloads the CSV as text", async () => {
+    const csvText = "email,first_name,last_name,unsubscribed,created_at,updated_at,plan\njane@example.com,Jane,,false,2026-12-20T09:00:00Z,2026-12-20T09:00:00Z,pro\n";
+    const calls = mockFetch(() => new Response(csvText, { status: 200, headers: { "Content-Type": "text/csv" } }));
+    assert.equal(await new Postilon(KEY).contacts.exportCsv(), csvText);
+    assert.equal(await new Postilon(KEY).domains.getZoneFile("dom_1"), csvText);
+    assert.equal(calls[0].method, "GET");
+    assert.equal(calls[0].url, "https://api.postilon.com/v1/contacts/export.csv");
+  });
+});
+
 describe("email export", () => {
   it("downloads the CSV as text", async () => {
     const csvText = "id,from,to,subject,status,stream,transport,dkim_signed,credits_used,created_at\nmsg_1,a@acme.com,b@example.com,Hi,delivered,transactional,rest_api,true,1,2026-12-20T09:00:00Z\n";
@@ -297,6 +355,9 @@ describe("email export", () => {
     assert.equal(calls[0].method, "GET");
     assert.equal(calls[0].url, "https://api.postilon.com/v1/emails/export.csv");
     assert.equal(calls[0].body, undefined);
+
+    await new Postilon(KEY).emails.exportCsv({ status: "bounced", days: 30, tag: "category:receipt", template_id: "tmpl_1" });
+    assert.equal(calls[1].url, "https://api.postilon.com/v1/emails/export.csv?status=bounced&days=30&tag=category%3Areceipt&template_id=tmpl_1");
   });
 });
 
@@ -425,6 +486,7 @@ describe("idempotency on events and inboxes", () => {
   for (const [name, invoke, path, body] of [
     ["events.send", (p) => p.events.send({ event: "user.created", email: "steve@example.com", payload: { plan: "pro" } }, { idempotencyKey: "signup-usr_123" }), "/v1/events/send", { event: "user.created", email: "steve@example.com", payload: { plan: "pro" } }],
     ["inboxes.send", (p) => p.inboxes.send("ibx_1", { to: "jane@example.com", subject: "Hello", text: "Hi" }, { idempotencyKey: "signup-usr_123" }), "/v1/inboxes/ibx_1/emails", { to: "jane@example.com", subject: "Hello", text: "Hi" }],
+    ["inboxes.forward", (p) => p.inboxes.forward("ibx_1", "thr_1", "inb_1", { to: "ops@acme.com", text: "FYI" }, { idempotencyKey: "signup-usr_123" }), "/v1/inboxes/ibx_1/threads/thr_1/emails/inb_1/forward", { to: "ops@acme.com", text: "FYI" }],
     ["inboxes.reply", (p) => p.inboxes.reply("ibx_1", "thr_1", "inb_1", { text: "Thanks", reply_all: true }, { idempotencyKey: "signup-usr_123" }), "/v1/inboxes/ibx_1/threads/thr_1/emails/inb_1/reply", { text: "Thanks", reply_all: true }],
   ]) {
     it(`${name} sends Idempotency-Key`, async () => {

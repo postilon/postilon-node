@@ -10,6 +10,7 @@ import type {
   BroadcastRecipient,
   CancelBroadcastResponse,
   Contact,
+  ContactConsent,
   ContactImport,
   ContactProperty,
   ContactSegmentMembership,
@@ -21,8 +22,10 @@ import type {
   CreateContactParams,
   CreateContactPropertyParams,
   CreateEventParams,
+  CreateInboxDraftParams,
   CreateInboxParams,
   CreateLabelParams,
+  CreateFormParams,
   CreateTopicParams,
   CustomEvent,
   CreateDomainParams,
@@ -35,12 +38,22 @@ import type {
   CreateWebhookParams,
   Deleted,
   Domain,
+  DomainConnectLink,
   DomainVerification,
+  CheckEmailParams,
   Email,
+  EmailCheck,
+  EmailFilters,
   FileObject,
   ImportContactsParams,
+  CreateForwardingRuleParams,
+  ForwardingRule,
+  ForwardInboundParams,
+  UpdateForwardingRuleParams,
   InboundEmail,
+  ForwardInboxEmailParams,
   Inbox,
+  InboxDraft,
   InboxEmailResponse,
   InboxLabel,
   InboxMessage,
@@ -52,8 +65,11 @@ import type {
   ListContactsParams,
   ListEmailsParams,
   ListInboundParams,
+  ListFormSubmissionsParams,
   ListParams,
+  ListTemplatesParams,
   ListSegmentContactsParams,
+  ListInboxDraftsParams,
   ListThreadsParams,
   ListWebhookDeliveriesParams,
   MarketingSettings,
@@ -62,8 +78,10 @@ import type {
   ReplyInboxEmailParams,
   SearchThreadsParams,
   Segment,
+  SegmentConditions,
   SegmentParams,
   SendBatchEmail,
+  SendBatchOptions,
   SendBatchParams,
   SendBatchResponse,
   SendBroadcastParams,
@@ -78,10 +96,14 @@ import type {
   Stream,
   Suppression,
   Template,
+  TemplateVersion,
+  TemplateVersionSummary,
   TestAutomationStepParams,
   TestAutomationStepResponse,
   TestBroadcastParams,
   TestBroadcastResponse,
+  Form,
+  FormSubmission,
   Topic,
   TrackingDomain,
   UpdateAutomationParams,
@@ -92,11 +114,14 @@ import type {
   UpdateDomainParams,
   UpdateEmailParams,
   UpdateEventParams,
+  UpdateInboxDraftParams,
   UpdateInboxParams,
   UpdateLabelParams,
   UpdateStreamParams,
   UpdateTemplateParams,
   UpdateThreadParams,
+  UpdateSegmentParams,
+  UpdateFormParams,
   UpdateTopicParams,
   UpdateWebhookParams,
   UploadFileParams,
@@ -117,6 +142,7 @@ interface RequestOptions {
   query?: Query;
   body?: unknown;
   idempotencyKey?: string;
+  batchValidation?: string;
   /** How to read a successful response: JSON (the default), bytes or text. */
   as?: "json" | "bytes" | "text";
 }
@@ -144,12 +170,14 @@ export class Postilon {
   readonly suppressions: Suppressions;
   readonly webhooks: Webhooks;
   readonly inbound: Inbound;
+  readonly forwardingRules: ForwardingRules;
   readonly streams: Streams;
   readonly analytics: AnalyticsResource;
   readonly contacts: Contacts;
   readonly contactProperties: ContactProperties;
   readonly segments: Segments;
   readonly topics: Topics;
+  readonly forms: Forms;
   readonly marketing: Marketing;
   readonly broadcasts: Broadcasts;
   readonly automations: Automations;
@@ -164,7 +192,7 @@ export class Postilon {
     if (!apiKey) throw new Error("Postilon: an API key is required (ps_live_… or ps_test_…).");
     const baseUrl = (options.baseUrl ?? "https://api.postilon.com").replace(/\/+$/, "");
 
-    const request: RequestFn = async <T>(method: string, path: string, { query, body, idempotencyKey, as }: RequestOptions = {}) => {
+    const request: RequestFn = async <T>(method: string, path: string, { query, body, idempotencyKey, batchValidation, as }: RequestOptions = {}) => {
       const url = new URL(baseUrl + path);
       for (const [key, value] of Object.entries(query ?? {})) {
         if (value !== undefined) url.searchParams.set(key, String(value));
@@ -177,6 +205,7 @@ export class Postilon {
       const form = body instanceof FormData;
       if (body !== undefined && !form) headers["Content-Type"] = "application/json";
       if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+      if (batchValidation) headers["X-Batch-Validation"] = batchValidation;
 
       const res = await fetch(url, {
         method,
@@ -196,12 +225,14 @@ export class Postilon {
     this.suppressions = new Suppressions(request);
     this.webhooks = new Webhooks(request);
     this.inbound = new Inbound(request);
+    this.forwardingRules = new ForwardingRules(request);
     this.streams = new Streams(request);
     this.analytics = new AnalyticsResource(request);
     this.contacts = new Contacts(request);
     this.contactProperties = new ContactProperties(request);
     this.segments = new Segments(request);
     this.topics = new Topics(request);
+    this.forms = new Forms(request);
     this.marketing = new Marketing(request);
     this.broadcasts = new Broadcasts(request);
     this.automations = new Automations(request);
@@ -222,12 +253,15 @@ export class Emails {
   }
 
   /**
-   * `POST /v1/emails/batch`: up to 100 emails, all or nothing. Either a list of whole emails, each with its own
+   * `POST /v1/emails/batch`: up to 100 emails. Either a list of whole emails, each with its own
    * `from`, `to`, content and `scheduled_at` (as Resend's batch send, without attachments), or shared content
-   * with a `batch` of recipients.
+   * with a `batch` of recipients. One email that cannot be sent refuses the whole batch, unless
+   * `batchValidation` is `permissive`. `idempotencyKey` is sent as the `Idempotency-Key` header.
    */
-  sendBatch(params: SendBatchEmail[] | SendBatchParams): Promise<SendBatchResponse> {
-    return this.request("POST", "/v1/emails/batch", { body: params });
+  sendBatch(params: SendBatchEmail[] | SendBatchParams, options: SendBatchOptions = {}): Promise<SendBatchResponse> {
+    return this.request("POST", "/v1/emails/batch", {
+      body: params, idempotencyKey: options.idempotencyKey, batchValidation: options.batchValidation,
+    });
   }
 
   /** `GET /v1/emails/{id}`, with its events. */
@@ -253,9 +287,14 @@ export class Emails {
     return this.request("POST", `/v1/emails/${id(emailId)}/cancel`);
   }
 
-  /** `GET /v1/emails/export.csv`: every email of the workspace as CSV text, newest first. */
-  exportCsv(): Promise<string> {
-    return this.request("GET", "/v1/emails/export.csv", { as: "text" });
+  /** `POST /v1/emails/check`: looks for problems in an email without sending it, and opens its links. At most 20 a minute. */
+  check(params: CheckEmailParams): Promise<EmailCheck> {
+    return this.request("POST", "/v1/emails/check", { body: params });
+  }
+
+  /** `GET /v1/emails/export.csv`: the workspace's emails as CSV text, newest first; all of them, or those `params` match. */
+  exportCsv(params: EmailFilters = {}): Promise<string> {
+    return this.request("GET", "/v1/emails/export.csv", { query: { ...params }, as: "text" });
   }
 }
 
@@ -288,6 +327,19 @@ export class Domains {
     return this.request("DELETE", `/v1/domains/${id(domainId)}`);
   }
 
+  /**
+   * A link at which the owner of the domain approves adding its missing DNS records, when its DNS is
+   * at Cloudflare; `{ supported: false }` otherwise.
+   */
+  getConnectLink(domainId: string): Promise<DomainConnectLink> {
+    return this.request("GET", `/v1/domains/${id(domainId)}/connect-link`);
+  }
+
+  /** The records DNS does not have yet as a zone file (BIND's format), to import at a DNS provider. */
+  getZoneFile(domainId: string): Promise<string> {
+    return this.request("GET", `/v1/domains/${id(domainId)}/zone-file`, { as: "text" });
+  }
+
   /** The domain's tracking subdomain, or `{ hostname: null }` without one. */
   getTracking(domainId: string): Promise<TrackingDomain | NoTrackingDomain> {
     return this.request("GET", `/v1/domains/${id(domainId)}/tracking`);
@@ -316,7 +368,7 @@ export class Templates {
     return this.request("POST", "/v1/templates", { body: params });
   }
 
-  list(params: ListParams = {}): Promise<List<Template>> {
+  list(params: ListTemplatesParams = {}): Promise<List<Template>> {
     return this.request("GET", "/v1/templates", { query: { ...params } });
   }
 
@@ -336,6 +388,20 @@ export class Templates {
   /** Copies the draft into a new draft template named "<name> (copy)". */
   duplicate(templateId: string): Promise<Template> {
     return this.request("POST", `/v1/templates/${id(templateId)}/duplicate`);
+  }
+
+  /** The versions the template was published in, newest first, without their content; the newest 50 are kept. */
+  listVersions(templateId: string, params: ListParams = {}): Promise<List<TemplateVersionSummary>> {
+    return this.request("GET", `/v1/templates/${id(templateId)}/versions`, { query: { ...params } });
+  }
+
+  getVersion(templateId: string, version: number): Promise<TemplateVersion> {
+    return this.request("GET", `/v1/templates/${id(templateId)}/versions/${version}`);
+  }
+
+  /** Copies a version into the draft, replacing it; emails use it once the draft is published. */
+  restoreVersion(templateId: string, version: number): Promise<Template> {
+    return this.request("POST", `/v1/templates/${id(templateId)}/versions/${version}/restore`);
   }
 
   delete(templateId: string): Promise<Deleted> {
@@ -456,6 +522,37 @@ export class Inbound {
   raw(inboundId: string): Promise<string> {
     return this.request("GET", `/v1/inbound/${id(inboundId)}/raw`, { as: "text" });
   }
+
+  /** Sends the email on to other addresses, with its attachments; answers go to its sender. Needs a live key. */
+  forward(inboundId: string, params: ForwardInboundParams, options: SendEmailOptions = {}): Promise<SendEmailResponse> {
+    return this.request("POST", `/v1/inbound/${id(inboundId)}/forward`, { body: params, idempotencyKey: options.idempotencyKey });
+  }
+}
+
+/** Rules that forward received email (https://postilon.com/docs/inbound#forwarding). Changing them needs a live key. */
+export class ForwardingRules {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: CreateForwardingRuleParams): Promise<ForwardingRule> {
+    return this.request("POST", "/v1/forwarding-rules", { body: params });
+  }
+
+  /** Every rule, in one list. */
+  list(): Promise<List<ForwardingRule>> {
+    return this.request("GET", "/v1/forwarding-rules");
+  }
+
+  get(ruleId: string): Promise<ForwardingRule> {
+    return this.request("GET", `/v1/forwarding-rules/${id(ruleId)}`);
+  }
+
+  update(ruleId: string, params: UpdateForwardingRuleParams): Promise<ForwardingRule> {
+    return this.request("PATCH", `/v1/forwarding-rules/${id(ruleId)}`, { body: params });
+  }
+
+  delete(ruleId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/forwarding-rules/${id(ruleId)}`);
+  }
 }
 
 /**
@@ -509,6 +606,11 @@ export class Contacts {
     return this.request("GET", "/v1/contacts", { query: { ...params } });
   }
 
+  /** `GET /v1/contacts/export.csv`: every contact as CSV text, oldest first, with one column per property. */
+  exportCsv(): Promise<string> {
+    return this.request("GET", "/v1/contacts/export.csv", { as: "text" });
+  }
+
   /** `contact` is the contact's ID or email address, here and below. */
   get(contact: string): Promise<Contact> {
     return this.request("GET", `/v1/contacts/${id(contact)}`);
@@ -543,6 +645,11 @@ export class Contacts {
   /** Changes the topics given and answers with every topic. */
   updateTopics(contact: string, params: UpdateContactTopicsParams): Promise<List<ContactTopic>> {
     return this.request("PATCH", `/v1/contacts/${id(contact)}/topics`, { body: params });
+  }
+
+  /** The changes of the contact's subscriptions, newest first: when and how it opted in or out. */
+  listConsents(contact: string, params: ListParams = {}): Promise<List<ContactConsent>> {
+    return this.request("GET", `/v1/contacts/${id(contact)}/consents`, { query: { ...params } });
   }
 
   /** `POST /v1/contacts/imports`: imports a CSV, all or nothing. */
@@ -612,8 +719,13 @@ export class Segments {
     return this.request("GET", `/v1/segments/${id(segmentId)}`);
   }
 
-  /** Renames the segment. */
-  update(segmentId: string, params: SegmentParams): Promise<Segment> {
+  /** How many contacts meet conditions now, without creating a segment. */
+  preview(conditions: SegmentConditions): Promise<{ contact_count: number }> {
+    return this.request("POST", "/v1/segments/preview", { body: { conditions } });
+  }
+
+  /** Renames the segment, or replaces a dynamic segment's conditions. */
+  update(segmentId: string, params: UpdateSegmentParams): Promise<Segment> {
     return this.request("PATCH", `/v1/segments/${id(segmentId)}`, { body: params });
   }
 
@@ -650,6 +762,38 @@ export class Topics {
 
   delete(topicId: string): Promise<Deleted> {
     return this.request("DELETE", `/v1/topics/${id(topicId)}`);
+  }
+}
+
+/** Signup forms that add people to the Audience (https://postilon.com/docs/forms). */
+export class Forms {
+  constructor(private readonly request: RequestFn) {}
+
+  create(params: CreateFormParams): Promise<Form> {
+    return this.request("POST", "/v1/forms", { body: params });
+  }
+
+  /** Every form, in one list. */
+  list(): Promise<List<Form>> {
+    return this.request("GET", "/v1/forms");
+  }
+
+  get(formId: string): Promise<Form> {
+    return this.request("GET", `/v1/forms/${id(formId)}`);
+  }
+
+  update(formId: string, params: UpdateFormParams): Promise<Form> {
+    return this.request("PATCH", `/v1/forms/${id(formId)}`, { body: params });
+  }
+
+  /** Deletes the form and its signups; the contacts stay. */
+  delete(formId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/forms/${id(formId)}`);
+  }
+
+  /** Who signed up, newest first: one entry per email address. */
+  listSubmissions(formId: string, params: ListFormSubmissionsParams = {}): Promise<List<FormSubmission>> {
+    return this.request("GET", `/v1/forms/${id(formId)}/submissions`, { query: { ...params } });
   }
 }
 
@@ -742,7 +886,7 @@ export class Automations {
     return this.request("GET", `/v1/automations/${id(automationId)}`);
   }
 
-  /** Pause an active automation before changing its trigger or steps (`409 automation_active`). */
+  /** Pause an active automation before changing its trigger, steps or exit events (`409 automation_active`). */
   update(automationId: string, params: UpdateAutomationParams): Promise<Automation> {
     return this.request("PATCH", `/v1/automations/${id(automationId)}`, { body: params });
   }
@@ -876,7 +1020,7 @@ export class Inboxes {
     return this.request("GET", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}`);
   }
 
-  /** Marks the thread read or unread, or moves it to another folder. */
+  /** Marks the thread read or unread, moves it to another folder, or assigns it to a member. */
   updateThread(inbox: string, threadId: string, params: UpdateThreadParams): Promise<InboxThread> {
     return this.request("PATCH", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}`, { body: params });
   }
@@ -901,6 +1045,42 @@ export class Inboxes {
       body: params,
       idempotencyKey: options.idempotencyKey,
     });
+  }
+
+  /** Sends a message of the thread on to others, with its attachments and a note above it. Needs a live key. */
+  forward(inbox: string, threadId: string, emailId: string, params: ForwardInboxEmailParams, options: SendEmailOptions = {}): Promise<InboxEmailResponse> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/threads/${id(threadId)}/emails/${id(emailId)}/forward`, {
+      body: params,
+      idempotencyKey: options.idempotencyKey,
+    });
+  }
+
+  /** Starts a draft, which every member sees. A message has one reply draft: when it has one already, you get that one. */
+  createDraft(inbox: string, params: CreateInboxDraftParams): Promise<InboxDraft> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/drafts`, { body: params });
+  }
+
+  /** Drafts not sent yet, last changed first. */
+  listDrafts(inbox: string, params: ListInboxDraftsParams = {}): Promise<List<InboxDraft>> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/drafts`, { query: { ...params } });
+  }
+
+  getDraft(inbox: string, draftId: string): Promise<InboxDraft> {
+    return this.request("GET", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}`);
+  }
+
+  updateDraft(inbox: string, draftId: string, params: UpdateInboxDraftParams): Promise<InboxDraft> {
+    return this.request("PATCH", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}`, { body: params });
+  }
+
+  /** Discards the draft. */
+  deleteDraft(inbox: string, draftId: string): Promise<Deleted & { object: "inbox_draft"; id: string }> {
+    return this.request("DELETE", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}`);
+  }
+
+  /** Sends the draft and deletes it. A draft is sent once: calling this again answers with the same email. Needs a live key. */
+  sendDraft(inbox: string, draftId: string): Promise<InboxEmailResponse> {
+    return this.request("POST", `/v1/inboxes/${id(inbox)}/drafts/${id(draftId)}/send`);
   }
 
   /** Adds labels (IDs) to the thread and answers with all of its labels. */
@@ -951,7 +1131,17 @@ export class ApiKeys {
     return this.request("GET", "/v1/api-keys", { query: { ...params } });
   }
 
-  /** Stops the key at once; it stays listed as `revoked`. */
+  /** Stops the key until it is resumed. */
+  pause(apiKeyId: string): Promise<ApiKey> {
+    return this.request("POST", `/v1/api-keys/${id(apiKeyId)}/pause`);
+  }
+
+  /** Lets a paused key work again. A restricted key cannot resume one that may do more. */
+  resume(apiKeyId: string): Promise<ApiKey> {
+    return this.request("POST", `/v1/api-keys/${id(apiKeyId)}/resume`);
+  }
+
+  /** Stops the key at once, for good; it stays listed as `revoked`. */
   revoke(apiKeyId: string): Promise<ApiKey> {
     return this.request("POST", `/v1/api-keys/${id(apiKeyId)}/revoke`);
   }
