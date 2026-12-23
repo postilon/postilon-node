@@ -1,4 +1,5 @@
 import { errorFromResponse } from "./errors.js";
+import { rendered, type WithReact } from "./react.js";
 import { verifyWebhookSignature, type VerifySignatureOptions } from "./signature.js";
 import type {
   AddDraftAttachmentParams,
@@ -258,8 +259,8 @@ export class Emails {
   constructor(private readonly request: RequestFn) {}
 
   /** `POST /v1/emails`. `idempotencyKey` is sent as the `Idempotency-Key` header. */
-  send(params: SendEmailParams, options: SendEmailOptions = {}): Promise<SendEmailResponse> {
-    return this.request("POST", "/v1/emails", { body: params, idempotencyKey: options.idempotencyKey });
+  async send(params: WithReact<SendEmailParams>, options: SendEmailOptions = {}): Promise<SendEmailResponse> {
+    return this.request("POST", "/v1/emails", { body: await rendered<SendEmailParams>(params), idempotencyKey: options.idempotencyKey });
   }
 
   /**
@@ -268,9 +269,9 @@ export class Emails {
    * with a `batch` of recipients. One email that cannot be sent refuses the whole batch, unless
    * `batchValidation` is `permissive`. `idempotencyKey` is sent as the `Idempotency-Key` header.
    */
-  sendBatch(params: SendBatchEmail[] | SendBatchParams, options: SendBatchOptions = {}): Promise<SendBatchResponse> {
+  async sendBatch(params: WithReact<SendBatchEmail[] | SendBatchParams>, options: SendBatchOptions = {}): Promise<SendBatchResponse> {
     return this.request("POST", "/v1/emails/batch", {
-      body: params, idempotencyKey: options.idempotencyKey, batchValidation: options.batchValidation,
+      body: await rendered<SendBatchEmail[] | SendBatchParams>(params), idempotencyKey: options.idempotencyKey, batchValidation: options.batchValidation,
     });
   }
 
@@ -859,8 +860,8 @@ export class Broadcasts {
   constructor(private readonly request: RequestFn) {}
 
   /** Saves a draft; with `send: true`, sends or schedules it too. */
-  create(params: CreateBroadcastParams): Promise<Broadcast> {
-    return this.request("POST", "/v1/broadcasts", { body: params });
+  async create(params: WithReact<CreateBroadcastParams>): Promise<Broadcast> {
+    return this.request("POST", "/v1/broadcasts", { body: await rendered<CreateBroadcastParams>(params) });
   }
 
   list(params: ListParams = {}): Promise<List<Broadcast>> {
@@ -873,8 +874,8 @@ export class Broadcasts {
   }
 
   /** A draft or scheduled broadcast only (`409 broadcast_not_editable`). */
-  update(broadcastId: string, params: UpdateBroadcastParams): Promise<Broadcast> {
-    return this.request("PATCH", `/v1/broadcasts/${id(broadcastId)}`, { body: params });
+  async update(broadcastId: string, params: WithReact<UpdateBroadcastParams>): Promise<Broadcast> {
+    return this.request("PATCH", `/v1/broadcasts/${id(broadcastId)}`, { body: await rendered<UpdateBroadcastParams>(params) });
   }
 
   delete(broadcastId: string): Promise<Deleted> {

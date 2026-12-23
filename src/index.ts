@@ -25,5 +25,6 @@ export type {
   Workspaces,
 } from "./client.js";
 export { PostilonError } from "./errors.js";
+export type { ReactElement, WithReact } from "./react.js";
 export { verifyWebhookSignature, type VerifySignatureOptions } from "./signature.js";
 export * from "./types.js";

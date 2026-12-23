@@ -465,6 +465,11 @@ export interface Domain {
   inbound_record?: DnsRecord;
   /** Who hosts its DNS, such as `Cloudflare` or `Route 53`, detected from its NS records; empty until detected. */
   dns_provider: string;
+  /**
+   * Another workspace has this domain verified. It moves here once this workspace's records replace
+   * theirs in DNS and `domains.verify` finds them. On a single domain that is not verified yet.
+   */
+  verified_elsewhere?: boolean;
   verified_at?: string;
   created_at: string;
 }
@@ -1585,6 +1590,8 @@ export interface Contact {
   email: string;
   first_name: string;
   last_name: string;
+  /** A language tag such as `id` or `pt-BR`, which chooses the translation of a broadcast or automation email; empty when not known. */
+  language: string;
   /** True stops every broadcast to the contact. */
   unsubscribed: boolean;
   properties: Record<string, PropertyValue>;
@@ -1600,6 +1607,8 @@ export interface CreateContactParams {
   email: string;
   first_name?: string;
   last_name?: string;
+  /** A language tag such as `id`, `en` or `pt-BR`. */
+  language?: string;
   unsubscribed?: boolean;
   /** Values for properties defined with `contactProperties.create`. */
   properties?: Record<string, PropertyValue>;
@@ -1613,6 +1622,8 @@ export interface CreateContactParams {
 export interface UpdateContactParams {
   first_name?: string;
   last_name?: string;
+  /** A language tag such as `id`, `en` or `pt-BR`; empty removes it. */
+  language?: string;
   unsubscribed?: boolean;
   properties?: Record<string, PropertyValue | null>;
   /** Segments to add the contact to. */
@@ -1692,6 +1703,8 @@ export interface ContactColumnMap {
   email: string;
   first_name?: string;
   last_name?: string;
+  /** Language tags such as `id` or `pt-BR`; a row with anything else counts as invalid. */
+  language?: string;
   unsubscribed?: string;
   /** Property key → column name (or `{ column }`). */
   properties?: Record<string, string | { column: string }>;
@@ -1702,7 +1715,7 @@ export interface ImportContactsParams {
   file: string | Uint8Array | Blob;
   /** Defaults to `contacts.csv`. */
   filename?: string;
-  /** Without it, columns named `email`, `first_name`, `last_name`, `unsubscribed` or a property key are used. */
+  /** Without it, columns named `email`, `first_name`, `last_name`, `language`, `unsubscribed` or a property key are used. */
   column_map?: ContactColumnMap;
   /** `upsert` (the default) updates existing contacts; `skip` leaves them. */
   on_conflict?: "upsert" | "skip";
@@ -1753,8 +1766,8 @@ export type SegmentConditions =
   | {
       type: "rule";
       /**
-       * `contact.email`, `contact.first_name`, `contact.last_name`, `contact.unsubscribed`, `contact.created_at`,
-       * `contact.last_opened_at`, `contact.last_clicked_at`, `contact.properties.<key>`, `topic.<topic_id>` (`true` when
+       * `contact.email`, `contact.first_name`, `contact.last_name`, `contact.language`, `contact.unsubscribed`,
+       * `contact.created_at`, `contact.last_opened_at`, `contact.last_clicked_at`, `contact.properties.<key>`, `topic.<topic_id>` (`true` when
        * the contact receives it) or `segment.<segment_id>` (`true` when the contact is in that segment, one filled by hand).
        */
       field: string;
@@ -1965,6 +1978,8 @@ export interface Broadcast {
   status_reason: "" | "card_required" | "contacts_over_limit" | "marketing_limit_reached" | (string & {});
   /** `null` without an A/B test. */
   ab_test: BroadcastABTest | null;
+  /** The content in other languages; empty without any. */
+  translations: ContentTranslation[];
   scheduled_at: string | null;
   sent_at: string | null;
   recipients: number;
@@ -1989,53 +2004,108 @@ export interface BroadcastStats {
   canceled: number;
 }
 
-/**
- * Version B of a broadcast, and how it is tested: a sample of the segment gets version A (the
- * broadcast's own subject, preview text and content) or B, half each, and the better one goes to the
- * rest. At least one of them must differ.
- */
-export interface BroadcastABTestParams {
-  /** Version B's subject; left out or empty, the same as version A's. */
+/** The letter of an A/B test's version. */
+export type ABVersionLetter = "a" | "b" | "c" | "d";
+
+/** What a version of an A/B test has of its own; what is left out or empty is the same as version A's. */
+export interface ABVersionParams {
+  /** Another sender, on a verified domain. */
+  from?: string;
   subject?: string;
-  /** Version B's preview text; left out or empty, the same as version A's. */
   preview_text?: string;
-  /**
-   * Version B's content; with neither `html` nor `text`, the same as version A's. With only one of them, version B
-   * goes out without the other. It needs an unsubscribe link of its own.
-   */
+  /** Its content, with an unsubscribe link; `html` and `text` both left out, version A's. */
   html?: string;
   text?: string;
-  /** The visual editor's design of version B's `html`. */
+  /** The visual editor's design of `html`. */
   design?: Record<string, unknown> | null;
-  /** How much of the segment the test goes to, 10 to 100; 20 by default. With 100, all of it gets A or B. */
-  sample_percent?: number;
-  /** What the better version has more of; `opened` by default. */
-  metric?: "opened" | "clicked";
-  /** Hours from the test to choosing the winner, 1 to 72; 4 by default. */
-  wait_hours?: number;
 }
 
-export interface BroadcastABTest {
+export interface ABVersion {
+  /** Left out when it is the same as version A's. */
+  from?: string;
   subject: string;
   preview_text: string;
   /** Empty when it is the same as version A's, and in `broadcasts.list`; `text` and `design` too. */
   html: string;
   text: string;
-  design: Record<string, unknown> | null;
+  design?: Record<string, unknown> | null;
+}
+
+/** Which version leads an A/B test, and how sure that is. */
+export interface ABTestResult {
+  leader: ABVersionLetter;
+  /** How unlikely it is that the lead is chance, in percent up to 99.9; `null` while there are too few emails to tell. */
+  confidence: number | null;
+  /** The confidence is 95 or more. */
+  significant: boolean;
+}
+
+/** Each version's results by letter; `c` and `d` only when the test has them. */
+export type ABTestStats = { a: BroadcastStats; b: BroadcastStats; c?: BroadcastStats; d?: BroadcastStats };
+
+/**
+ * Version B of a broadcast, up to two more, and how they are tested: a sample of the segment gets
+ * version A (the broadcast's own sender, subject, preview text and content) or another version, in
+ * equal shares, and the best one goes to the rest. Every version must differ.
+ */
+export interface BroadcastABTestParams extends ABVersionParams {
+  /** Versions C and D. */
+  more_versions?: ABVersionParams[];
+  /** The part of the segment in the test, 10 to 100 percent; 20 by default. 100 tests on everyone, without a winner. */
+  sample_percent?: number;
+  /** The winner is the version with the higher rate of this; `opened` by default. */
+  metric?: "opened" | "clicked";
+  /** Hours from the test to choosing the winner, 1 to 72; 4 by default. */
+  wait_hours?: number;
+}
+
+export interface BroadcastABTest extends ABVersion {
+  /** Versions C and D; left out without them. */
+  more_versions?: ABVersion[];
   sample_percent: number;
   metric: "opened" | "clicked";
   wait_hours: number;
   /** When the winner is chosen; `null` until the test is sent. The broadcast is `sending` until then. */
   winner_at: string | null;
   /** Empty until it is chosen. */
-  winner: "" | "a" | "b";
+  winner: "" | ABVersionLetter;
   /** The test's own emails, on `broadcasts.get` once sent. */
-  stats?: { a: BroadcastStats; b: BroadcastStats };
+  stats?: ABTestStats;
+  /** On `broadcasts.get` once sent. */
+  result?: ABTestResult;
+}
+
+/**
+ * A broadcast's, or an automation email's, content in another language. A contact gets the one in
+ * their language, else in the wider language (`pt` for `pt-BR`), else the main content.
+ */
+export interface ContentTranslationParams {
+  /** A language tag such as `id`, `en` or `pt-BR`. */
+  language: string;
+  /** Left out or empty, the main subject. */
+  subject?: string;
+  /** Left out or empty, the main preview text. */
+  preview_text?: string;
+  /** The content, with an unsubscribe link; `html` and `text` both left out, the main content. */
+  html?: string;
+  text?: string;
+  /** The visual editor's design of `html`. */
+  design?: Record<string, unknown> | null;
+}
+
+export interface ContentTranslation {
+  language: string;
+  subject: string;
+  preview_text: string;
+  /** Empty when it is the main content, and in `broadcasts.list`; `text` and `design` too. */
+  html: string;
+  text: string;
+  design?: Record<string, unknown> | null;
 }
 
 export interface ChooseBroadcastWinnerParams {
   /** The version the rest of the segment gets. */
-  winner: "a" | "b";
+  winner: ABVersionLetter;
 }
 
 /** Fields left out keep their value. `html` must link to `{{ unsubscribe_url }}` before sending. */
@@ -2057,6 +2127,8 @@ export interface UpdateBroadcastParams {
   design?: Record<string, unknown> | null;
   /** Replaces the whole A/B test; `null` removes it. */
   ab_test?: BroadcastABTestParams | null;
+  /** Up to 20 other languages, all of them at once; `null` or an empty list removes them. Not together with `ab_test`. */
+  translations?: ContentTranslationParams[] | null;
 }
 
 export interface CreateBroadcastParams extends UpdateBroadcastParams {
@@ -2121,6 +2193,20 @@ export interface SendEmailStepConfig {
   text?: string;
   /** Only send if the contact receives this topic. */
   topic_id?: string;
+  /**
+   * Sends other versions to an equal share of the contacts each, until the step is changed. A contact
+   * always gets the same version. The results are in `ab_tests` on `automations.get`.
+   */
+  ab_test?: ABVersionParams & {
+    /** Versions C and D. */
+    more_versions?: ABVersionParams[];
+    /** What the results compare; `opened` by default. */
+    metric?: "opened" | "clicked";
+    /** Set by Postilon: when the versions last changed. */
+    started_at?: string;
+  };
+  /** Up to 20 other languages. Not together with `ab_test`. */
+  translations?: ContentTranslationParams[];
 }
 
 export type ConditionOperator =
@@ -2189,6 +2275,8 @@ export interface AddToSegmentStepConfig {
 export interface ContactUpdateStepConfig {
   first_name?: string | AutomationVariable;
   last_name?: string | AutomationVariable;
+  /** A language tag such as `id`; one that is not a language tag fails the step. */
+  language?: string | AutomationVariable;
   unsubscribed?: boolean | AutomationVariable;
   /** Merged into the contact's properties; `null` removes one. */
   properties?: Record<string, PropertyValue | null | AutomationVariable>;
@@ -2270,6 +2358,14 @@ export interface Automation {
     /** Runs whose contact received the goal's event while the run was in progress, or within 30 days of its start. */
     goal_reached: number;
   };
+  /** The results of each A/B test in the steps, since its versions last changed; on `automations.get`, left out without a test. */
+  ab_tests?: Array<{
+    /** The step's key. */
+    key: string;
+    metric: "opened" | "clicked";
+    stats: ABTestStats;
+    result: ABTestResult;
+  }>;
 }
 
 /** A draft or paused automation can change everything; an active one only its `name`. */
@@ -2333,6 +2429,7 @@ export interface AutomationRun {
     changes?: {
       first_name?: string;
       last_name?: string;
+      language?: string;
       unsubscribed?: boolean;
       properties?: Record<string, PropertyValue | null>;
     };

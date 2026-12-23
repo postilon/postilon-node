@@ -1,6 +1,6 @@
 # @postilon/node
 
-Node.js client for the [Postilon](https://postilon.com) transactional email API. Typed, no dependencies, ESM and CommonJS. Needs Node.js 18 or later (it uses the built-in `fetch`).
+Node.js client for the [Postilon](https://postilon.com) transactional email API. Typed, no required dependencies, ESM and CommonJS. Needs Node.js 18 or later (it uses the built-in `fetch`).
 
 Full API documentation: [postilon.com/docs](https://postilon.com/docs).
 
@@ -32,6 +32,25 @@ const email = await postilon.emails.send({
 `send` takes every field of [`POST /v1/emails`](https://postilon.com/docs/sending): `cc`, `bcc`, `reply_to` (one address or a list), `headers`, `tags`, `attachments` (Base64 `content`, a `file_id` from `postilon.files.upload`, or the URL of a file in `path`), `template_id` with `variables` (strings or numbers) or, as in Resend, `template: { id, variables }`, `scheduled_at` and `stream`. CommonJS works too: `const { Postilon } = require("@postilon/node")`.
 
 The client also covers `emails.sendBatch`, `get`, `list`, `update` (reschedule), `cancel`, `check` ([problems in an email](https://postilon.com/docs/sending#check-before-sending)), `validate` ([whether an address can receive mail](https://postilon.com/docs/sending#validate-an-address); 40 credits), `validateBatch` (up to 100 addresses), `share` ([a link that shows the email for 48 hours](https://postilon.com/docs/sending#share-an-email)) and `exportCsv`; `domains` (`create` takes Resend's `custom_return_path`, the return path's subdomain; `getConnectLink` and `getZoneFile` add the records at the DNS provider; `getDmarcReport` tells [who sends in the domain's name](https://postilon.com/docs/domains#dmarc-reports); with the [tracking subdomain](https://postilon.com/docs/domains#custom-tracking-domain): `getTracking`, `setTracking`, `verifyTracking`, `deleteTracking`), `templates`, `files`, `suppressions`, `webhooks`, `inbound`, [`forwardingRules`](https://postilon.com/docs/inbound#forwarding), `streams` and `analytics.get`; the Audience (`contacts`, `contactProperties`, `segments`, `topics`, [`forms`](https://postilon.com/docs/forms), `marketing`), `broadcasts`, `automations` and `events`; `inboxes`; and `apiKeys`, `credits`, `workspaces.usage` and `workspaces.listAuditLog` ([who changed what](https://postilon.com/docs/api#audit-log)).
+
+## React Email
+
+Give a React component as `react` in place of `html`, in `emails.send`, `emails.sendBatch`, `broadcasts.create` and `broadcasts.update`. It needs one more package:
+
+```bash
+npm install @react-email/render
+```
+
+```jsx
+await postilon.emails.send({
+  from: "Acme <hello@acme.com>",
+  to: "jane@example.com",
+  subject: "Welcome",
+  react: <Welcome name="Jane" />,
+});
+```
+
+The SDK renders it to `html`, and to `text` unless you give your own.
 
 ## Batch
 
@@ -239,7 +258,7 @@ await postilon.broadcasts.test(broadcast.id, { to: ["you@acme.com"] });
 await postilon.broadcasts.send(broadcast.id, { scheduled_at: "2026-12-24T09:00:00+07:00" });
 ```
 
-`ab_test` on `create` or `update` tries a second subject, preview text or content on part of the segment first ([A/B tests](https://postilon.com/docs/broadcasts#a-b-tests)); `chooseWinner(id, { winner: "b" })` ends the test early. `broadcasts` also has `list`, `get` (with `stats` once sent), `update`, `delete`, `cancel`, `duplicate` and `listRecipients`. A scheduled broadcast that the plan no longer allows when its time comes goes back to draft with `status_reason`. `postilon.marketing.usage()` reports contacts and emails against the plan, and `marketing.updateSettings({ postal_address })` sets the address every broadcast shows.
+`ab_test` on `create` or `update` tries up to three other senders, subjects, preview texts or contents on part of the segment first ([A/B tests](https://postilon.com/docs/broadcasts#a-b-tests)); `chooseWinner(id, { winner: "b" })` ends the test early. `translations` holds the content [in other languages](https://postilon.com/docs/broadcasts#languages). `broadcasts` also has `list`, `get` (with `stats` once sent), `update`, `delete`, `cancel`, `duplicate` and `listRecipients`. A scheduled broadcast that the plan no longer allows when its time comes goes back to draft with `status_reason`. `postilon.marketing.usage()` reports contacts and emails against the plan, and `marketing.updateSettings({ postal_address })` sets the address every broadcast shows.
 
 ## Automations and events
 
