@@ -1656,8 +1656,8 @@ export type SegmentConditions =
       type: "rule";
       /**
        * `contact.email`, `contact.first_name`, `contact.last_name`, `contact.unsubscribed`, `contact.created_at`,
-       * `contact.last_opened_at`, `contact.last_clicked_at`, `contact.properties.<key>` or `topic.<topic_id>` (`true` when
-       * the contact receives it).
+       * `contact.last_opened_at`, `contact.last_clicked_at`, `contact.properties.<key>`, `topic.<topic_id>` (`true` when
+       * the contact receives it) or `segment.<segment_id>` (`true` when the contact is in that segment, one filled by hand).
        */
       field: string;
       /**
@@ -1893,13 +1893,22 @@ export interface BroadcastStats {
 
 /**
  * Version B of a broadcast, and how it is tested: a sample of the segment gets version A (the
- * broadcast's own subject and preview text) or B, half each, and the better one goes to the rest.
+ * broadcast's own subject, preview text and content) or B, half each, and the better one goes to the
+ * rest. At least one of them must differ.
  */
 export interface BroadcastABTestParams {
   /** Version B's subject; left out or empty, the same as version A's. */
   subject?: string;
   /** Version B's preview text; left out or empty, the same as version A's. */
   preview_text?: string;
+  /**
+   * Version B's content; with neither `html` nor `text`, the same as version A's. With only one of them, version B
+   * goes out without the other. It needs an unsubscribe link of its own.
+   */
+  html?: string;
+  text?: string;
+  /** The visual editor's design of version B's `html`. */
+  design?: Record<string, unknown> | null;
   /** How much of the segment the test goes to, 10 to 100; 20 by default. With 100, all of it gets A or B. */
   sample_percent?: number;
   /** What the better version has more of; `opened` by default. */
@@ -1911,6 +1920,10 @@ export interface BroadcastABTestParams {
 export interface BroadcastABTest {
   subject: string;
   preview_text: string;
+  /** Empty when it is the same as version A's, and in `broadcasts.list`; `text` and `design` too. */
+  html: string;
+  text: string;
+  design: Record<string, unknown> | null;
   sample_percent: number;
   metric: "opened" | "clicked";
   wait_hours: number;
@@ -1920,6 +1933,11 @@ export interface BroadcastABTest {
   winner: "" | "a" | "b";
   /** The test's own emails, on `broadcasts.get` once sent. */
   stats?: { a: BroadcastStats; b: BroadcastStats };
+}
+
+export interface ChooseBroadcastWinnerParams {
+  /** The version the rest of the segment gets. */
+  winner: "a" | "b";
 }
 
 /** Fields left out keep their value. `html` must link to `{{ unsubscribe_url }}` before sending. */

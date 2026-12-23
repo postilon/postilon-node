@@ -257,6 +257,7 @@ describe("requests", () => {
     ["broadcasts.send now", (p) => p.broadcasts.send("bc_1"), "POST", "/v1/broadcasts/bc_1/send", {}],
     ["broadcasts.send scheduled", (p) => p.broadcasts.send("bc_1", { scheduled_at: "2026-12-24T09:00:00+07:00" }), "POST", "/v1/broadcasts/bc_1/send", { scheduled_at: "2026-12-24T09:00:00+07:00" }],
     ["broadcasts.cancel", (p) => p.broadcasts.cancel("bc_1"), "POST", "/v1/broadcasts/bc_1/cancel"],
+    ["broadcasts.chooseWinner", (p) => p.broadcasts.chooseWinner("bc_1", { winner: "b" }), "POST", "/v1/broadcasts/bc_1/winner", { winner: "b" }],
     ["broadcasts.duplicate", (p) => p.broadcasts.duplicate("bc_1"), "POST", "/v1/broadcasts/bc_1/duplicate"],
     ["broadcasts.test", (p) => p.broadcasts.test("bc_1", { to: ["me@acme.com"] }), "POST", "/v1/broadcasts/bc_1/test", { to: ["me@acme.com"] }],
     ["broadcasts.listRecipients", (p) => p.broadcasts.listRecipients("bc_1", { status: "bounced", offset: 100 }), "GET", "/v1/broadcasts/bc_1/recipients?status=bounced&offset=100"],

@@ -42,6 +42,7 @@ import type {
   DmarcReport,
   DmarcReportParams,
   DomainVerification,
+  ChooseBroadcastWinnerParams,
   CheckEmailParams,
   Email,
   EmailCheck,
@@ -875,6 +876,11 @@ export class Broadcasts {
   /** Stops a scheduled broadcast, or a sent one's queued emails. */
   cancel(broadcastId: string): Promise<CancelBroadcastResponse> {
     return this.request("POST", `/v1/broadcasts/${id(broadcastId)}/cancel`);
+  }
+
+  /** Ends an A/B test early: the version goes to the rest of the segment now (`409 no_ab_test_waiting` when none waits). */
+  chooseWinner(broadcastId: string, params: ChooseBroadcastWinnerParams): Promise<Broadcast> {
+    return this.request("POST", `/v1/broadcasts/${id(broadcastId)}/winner`, { body: params });
   }
 
   /** Copies the broadcast into a new draft. */
