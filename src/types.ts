@@ -942,6 +942,8 @@ export interface Webhook {
   is_active: boolean;
   /** Events are collected for a few seconds and sent as an array of up to 100 in one request. */
   batch: boolean;
+  /** The names of the headers you add to its requests, sorted. Their values are not shown again. */
+  header_names: string[];
   /** When the endpoint's current run of failed deliveries began; absent after a `2xx`. Postilon turns it off after three days. */
   failing_since?: string;
   /** Why Postilon turned the endpoint off; absent while it is on or when a member turned it off. */
@@ -957,6 +959,8 @@ export interface CreateWebhookParams {
   subscribed_events?: Array<WebhookEventType | "*">;
   /** `true` collects events for up to 5 seconds and posts an array of up to 100 events in one request. */
   batch?: boolean;
+  /** Up to 10 headers for every request to the endpoint, such as `{ "DD-API-KEY": "…" }`. Kept encrypted. */
+  headers?: Record<string, string>;
 }
 
 export interface UpdateWebhookParams {
@@ -966,6 +970,8 @@ export interface UpdateWebhookParams {
   is_active?: boolean;
   /** Whether the endpoint gets events in batches. Requests from then on have the new form. */
   batch?: boolean;
+  /** Headers to add or replace, by name; `null` removes one. The others stay. A `url` with another host needs every value again. */
+  headers?: Record<string, string | null>;
 }
 
 export interface WebhookDelivery {
