@@ -1980,6 +1980,8 @@ export interface Broadcast {
   ab_test: BroadcastABTest | null;
   /** The content in other languages; empty without any. */
   translations: ContentTranslation[];
+  /** Each contact's email goes out at the hour they usually open email, within 24 hours of the start. */
+  best_time: boolean;
   scheduled_at: string | null;
   sent_at: string | null;
   recipients: number;
@@ -2129,6 +2131,8 @@ export interface UpdateBroadcastParams {
   ab_test?: BroadcastABTestParams | null;
   /** Up to 20 other languages, all of them at once; `null` or an empty list removes them. Not together with `ab_test`. */
   translations?: ContentTranslationParams[] | null;
+  /** Send each contact's email at the hour they usually open email, within 24 hours of the start. Not together with `ab_test`. */
+  best_time?: boolean;
 }
 
 export interface CreateBroadcastParams extends UpdateBroadcastParams {
