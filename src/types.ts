@@ -634,6 +634,33 @@ export interface Template {
 }
 
 /** A version a template was published in, as `templates.listVersions` returns it, newest first: the first is the one emails use. */
+export interface CreateEditorSessionParams {
+  /** The sites that may show the editor, 1 to 10, such as `https://app.acme.com`; `http://localhost:3000` works too. */
+  origins: string[];
+  /**
+   * Your own ID or name for whoever edits, up to 100 characters. Their uploaded images are shown only
+   * to the same customer, and the audit log names them. The template's ID when left out.
+   */
+  customer?: string;
+  /** Let them publish. Without it they save drafts, which you publish with `templates.publish`. */
+  can_publish?: boolean;
+  /** Seconds until the session ends, 300 to 43200 (12 hours); an hour when left out. */
+  expires_in?: number;
+}
+
+export interface EditorSession {
+  object: "editor_session";
+  id: string;
+  template_id: string;
+  origins: string[];
+  customer: string;
+  can_publish: boolean;
+  expires_at: string;
+  created_at: string;
+  /** The address for the iframe. It holds the session's token and is shown only here: give it to nobody but the person who edits. */
+  url: string;
+}
+
 export interface TemplateVersionSummary {
   template_id: string;
   /** Counts from 1. */
@@ -1451,7 +1478,8 @@ export interface AuditLogParams extends ListParams {
 /** One change in the workspace, or one sign-in of a member. */
 export interface AuditLogEntry {
   id: string;
-  actor_type: "user" | "api_key" | "app" | "system";
+  /** `editor` is someone in the embedded template editor; `actor_name` is then the session's `customer`. */
+  actor_type: "user" | "api_key" | "app" | "editor" | "system";
   actor_id: string;
   /** Empty for a person who deleted their account. */
   actor_name: string;
@@ -1889,6 +1917,33 @@ export interface FormTurnstile {
 }
 
 /** A public page, and an address for your own HTML form, that adds people to the Audience. */
+/** A part of a form's landing page, below the form. Texts are plain, never HTML. */
+export interface FormPageSection {
+  type: "text" | "image" | "features" | "faq" | "quote";
+  /** Of a `quote`, who said it. */
+  title: string;
+  /** Of an `image`, what it shows. */
+  text: string;
+  /** Only for an `image`. */
+  image_url: string;
+  /** Only for `features` and `faq`; at most 20. */
+  items: { title: string; text: string }[];
+}
+
+/** Makes the form's page a landing page, once it has an image or a section. */
+export interface FormPage {
+  /** Shown next to the form, and in link previews. */
+  image_url: string;
+  /** Below the form, in this order; at most 20. */
+  sections: FormPageSection[];
+  /** At the foot of the page, such as a privacy policy; at most 10. */
+  links: { label: string; url: string }[];
+  /** For search engines and link previews. */
+  meta_description: string;
+  /** Whether search engines may show the page; only on your own domain. */
+  indexed: boolean;
+}
+
 export interface Form {
   id: string;
   name: string;
@@ -1913,6 +1968,7 @@ export interface Form {
   /** The domain whose tracking subdomain the form is on; empty for Postilon's address. */
   domain: string;
   confirmation: FormConfirmation;
+  page: FormPage;
   /** The form's page, which also takes its signups. */
   url: string;
   /** People who signed up; with double opt-in, those who confirmed. */
@@ -1953,6 +2009,8 @@ export interface UpdateFormParams {
   /** A domain of yours with an active tracking subdomain, to show the form there. Empty for Postilon's address. */
   domain?: string;
   confirmation?: Partial<FormConfirmation>;
+  /** What surrounds the form on its page. `sections` and `links` are each replaced whole. */
+  page?: Partial<Omit<FormPage, "sections">> & { sections?: (Pick<FormPageSection, "type"> & Partial<FormPageSection>)[] };
 }
 
 export interface CreateFormParams extends UpdateFormParams {

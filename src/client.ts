@@ -31,6 +31,7 @@ import type {
   CreateTopicParams,
   CustomEvent,
   CreateDomainParams,
+  CreateEditorSessionParams,
   CreditLedgerEntry,
   Credits,
   CreditsParams,
@@ -104,6 +105,7 @@ import type {
   SetTrackingDomainParams,
   Stream,
   Suppression,
+  EditorSession,
   Template,
   TemplateVersion,
   TemplateVersionSummary,
@@ -452,6 +454,19 @@ export class Templates {
   /** Copies a version into the draft, replacing it; emails use it once the draft is published. */
   restoreVersion(templateId: string, version: number): Promise<Template> {
     return this.request("POST", `/v1/templates/${id(templateId)}/versions/${version}/restore`);
+  }
+
+  /**
+   * Lets one of your own customers edit this template inside your product: show the answer's `url` in
+   * an iframe. Call it from your server, for the person who is signed in there.
+   */
+  createEditorSession(templateId: string, params: CreateEditorSessionParams): Promise<EditorSession> {
+    return this.request("POST", `/v1/templates/${id(templateId)}/editor-sessions`, { body: params });
+  }
+
+  /** Ends an editor session at once. */
+  deleteEditorSession(templateId: string, sessionId: string): Promise<Deleted> {
+    return this.request("DELETE", `/v1/templates/${id(templateId)}/editor-sessions/${id(sessionId)}`);
   }
 
   delete(templateId: string): Promise<Deleted> {

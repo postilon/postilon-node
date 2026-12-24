@@ -273,6 +273,17 @@ await postilon.broadcasts.send(broadcast.id, { scheduled_at: "2026-12-24T09:00:0
 
 `ab_test` on `create` or `update` tries up to three other senders, subjects, preview texts or contents on part of the segment first ([A/B tests](https://postilon.com/docs/broadcasts#a-b-tests)); `chooseWinner(id, { winner: "b" })` ends the test early. `translations` holds the content [in other languages](https://postilon.com/docs/broadcasts#languages). `broadcasts` also has `list`, `get` (with `stats` once sent), `update`, `delete`, `cancel`, `duplicate` and `listRecipients`. A scheduled broadcast that the plan no longer allows when its time comes goes back to draft with `status_reason`. `postilon.marketing.usage()` reports contacts and emails against the plan, and `marketing.updateSettings({ postal_address })` sets the address every broadcast shows.
 
+## Template editor in your product
+
+On a Scale plan, let one of your own customers edit a template inside your product. Make a session on your server and show its `url` in an iframe ([guide](https://postilon.com/docs/embedded-editor)):
+
+```ts
+const session = await postilon.templates.createEditorSession("tmpl_…", {
+  origins: ["https://app.acme.com"],
+  customer: "shop_1",
+});
+```
+
 ## Automations and events
 
 An [automation](https://postilon.com/docs/automations) sends marketing email when something happens to a contact. Send the custom event from your app; an idempotency key, such as your own record's ID, makes a retry start no new runs:

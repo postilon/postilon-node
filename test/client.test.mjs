@@ -171,6 +171,8 @@ describe("requests", () => {
     ["templates.duplicate", (p) => p.templates.duplicate("tmpl_1"), "POST", "/v1/templates/tmpl_1/duplicate"],
     ["templates.listVersions", (p) => p.templates.listVersions("tmpl_1", { limit: 5 }), "GET", "/v1/templates/tmpl_1/versions?limit=5"],
     ["templates.getVersion", (p) => p.templates.getVersion("tmpl_1", 2), "GET", "/v1/templates/tmpl_1/versions/2"],
+    ["templates.createEditorSession", (p) => p.templates.createEditorSession("tmpl_1", { origins: ["https://a.com"] }), "POST", "/v1/templates/tmpl_1/editor-sessions", { origins: ["https://a.com"] }],
+    ["templates.deleteEditorSession", (p) => p.templates.deleteEditorSession("tmpl_1", "eds_1"), "DELETE", "/v1/templates/tmpl_1/editor-sessions/eds_1"],
     ["templates.restoreVersion", (p) => p.templates.restoreVersion("tmpl_1", 2), "POST", "/v1/templates/tmpl_1/versions/2/restore"],
     ["templates.delete", (p) => p.templates.delete("tmpl_1"), "DELETE", "/v1/templates/tmpl_1"],
     ["files.upload", (p) => p.files.upload({ filename: "a.pdf", content_type: "application/pdf", content: "JVBERi0=" }), "POST", "/v1/files", { filename: "a.pdf", content_type: "application/pdf", content: "JVBERi0=" }],
