@@ -1851,6 +1851,8 @@ export interface FormField {
 export interface FormConfirmation {
   /** An address on a verified domain, such as `Acme <news@acme.com>`. */
   from: string;
+  /** A published template, by ID or alias, to send instead of the texts below; it has the link as `{{confirm_url}}`. Empty for none. */
+  template_id: string;
   subject: string;
   text: string;
   button_label: string;
@@ -1877,6 +1879,8 @@ export interface Form {
   topic_ids: string[];
   /** Whether people must confirm from an email before they become a contact. */
   double_opt_in: boolean;
+  /** Whether temporary addresses, and domains that cannot receive email, are refused. */
+  check_addresses: boolean;
   confirmation: FormConfirmation;
   /** The form's page, which also takes its signups. */
   url: string;
@@ -1911,6 +1915,8 @@ export interface UpdateFormParams {
   topic_ids?: string[];
   /** Defaults to `true`, which needs `confirmation.from` while the form is active. */
   double_opt_in?: boolean;
+  /** Refuse temporary addresses, and domains that cannot receive email. Defaults to `true`. */
+  check_addresses?: boolean;
   confirmation?: Partial<FormConfirmation>;
 }
 
