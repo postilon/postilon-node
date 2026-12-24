@@ -211,7 +211,7 @@ import { verifyWebhookSignature, type WebhookEvent } from "@postilon/node";
 
 const app = express();
 
-app.post("/webhooks/postilon", express.raw({ type: "application/json" }), (req, res) => {
+app.post("/webhooks/postilon", express.raw({ type: "application/json", limit: "2mb" }), (req, res) => {
   const ok = verifyWebhookSignature(req.body, req.get("X-Postilon-Signature"), process.env.POSTILON_WEBHOOK_SECRET!);
   if (!ok) return res.sendStatus(400);
 
