@@ -292,6 +292,23 @@ export interface EmailCheck {
   issues: EmailIssue[];
   /** The email's links and images, each once. */
   links: CheckedLink[];
+  /** How much the content looks like spam; `null` for an email over 500 KB, and when no score could be had. */
+  spam: SpamScore | null;
+}
+
+/** SpamAssassin's opinion of an email's content; it knows nothing of the sender's reputation. */
+export interface SpamScore {
+  /** Lower is better. */
+  score: number;
+  /** The score from which SpamAssassin calls an email spam, 5. */
+  threshold: number;
+  /** What raises the score, the most first. */
+  rules: Array<{
+    /** SpamAssassin's name for it, such as `SUBJ_ALL_CAPS`. */
+    name: string;
+    score: number;
+    description: string;
+  }>;
 }
 
 /** How sure Postilon is that a statement about an address is true. */
@@ -351,6 +368,8 @@ export interface EmailIssue {
   /** An `error` breaks the email; a `warning` may hurt how it is delivered or shown. */
   severity: "error" | "warning";
   message: string;
+  /** With `limited_support`: the email apps that do not support it, such as `Outlook for Windows (classic)`. */
+  clients?: string[];
 }
 
 export interface CheckedLink {
@@ -2057,7 +2076,20 @@ export interface MarketingUsage {
 export interface MarketingSettings {
   /** The postal address every broadcast shows; at most 300 characters. */
   postal_address: string;
+  /** The most marketing emails, of all broadcasts and automations together, a contact gets; `null` for no limit. */
+  contact_limit: ContactLimit | null;
 }
+
+/** At most `emails` marketing emails to a contact within `days` days. */
+export interface ContactLimit {
+  /** 1 to 100. */
+  emails: number;
+  /** 1 to 30. */
+  days: number;
+}
+
+/** A setting left out stays as it is. */
+export type UpdateMarketingSettingsParams = Partial<MarketingSettings>;
 
 // Broadcasts
 
@@ -2109,6 +2141,8 @@ export interface BroadcastStats {
   unsubscribed: number;
   failed: number;
   canceled: number;
+  /** Not sent, because the contact had already got as many marketing emails as `contact_limit` allows. */
+  limited: number;
 }
 
 /** The letter of an A/B test's version. */

@@ -133,6 +133,7 @@ import type {
   UpdateTemplateParams,
   UpdateThreadParams,
   UpdateSegmentParams,
+  UpdateMarketingSettingsParams,
   UpdateFormParams,
   UpdateTopicParams,
   UpdateWebhookParams,
@@ -874,8 +875,8 @@ export class Marketing {
     return this.request("GET", "/v1/marketing/settings");
   }
 
-  /** Sets the postal address every broadcast shows. */
-  updateSettings(params: MarketingSettings): Promise<MarketingSettings> {
+  /** Sets the postal address every broadcast shows, and how many marketing emails a contact gets. */
+  updateSettings(params: UpdateMarketingSettingsParams): Promise<MarketingSettings> {
     return this.request("PUT", "/v1/marketing/settings", { body: params });
   }
 }
