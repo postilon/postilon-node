@@ -1860,6 +1860,12 @@ export interface FormConfirmation {
   pending_message: string;
 }
 
+/** Your own Cloudflare Turnstile widget, as the form's captcha. */
+export interface FormTurnstile {
+  /** Empty for a form without a captcha. */
+  site_key: string;
+}
+
 /** A public page, and an address for your own HTML form, that adds people to the Audience. */
 export interface Form {
   id: string;
@@ -1881,6 +1887,9 @@ export interface Form {
   double_opt_in: boolean;
   /** Whether temporary addresses, and domains that cannot receive email, are refused. */
   check_addresses: boolean;
+  turnstile: FormTurnstile;
+  /** The domain whose tracking subdomain the form is on; empty for Postilon's address. */
+  domain: string;
   confirmation: FormConfirmation;
   /** The form's page, which also takes its signups. */
   url: string;
@@ -1917,6 +1926,10 @@ export interface UpdateFormParams {
   double_opt_in?: boolean;
   /** Refuse temporary addresses, and domains that cannot receive email. Defaults to `true`. */
   check_addresses?: boolean;
+  /** Both keys of the widget; the secret key is never shown again. An empty `site_key` turns the captcha off. */
+  turnstile?: { site_key?: string; secret_key?: string };
+  /** A domain of yours with an active tracking subdomain, to show the form there. Empty for Postilon's address. */
+  domain?: string;
   confirmation?: Partial<FormConfirmation>;
 }
 
