@@ -172,6 +172,19 @@ for (;;) {
 }
 ```
 
+To copy the events of all emails into a warehouse, go on from the last cursor on each run ([guide](https://postilon.com/docs/log-tools#a-warehouse)):
+
+```ts
+let after = await loadCursor(); // undefined the first time
+for (;;) {
+  const page = await postilon.emails.listEvents({ after, limit: 1000 });
+  await store(page.data);
+  after = page.next_cursor ?? undefined;
+  await saveCursor(after);
+  if (!page.has_more) break;
+}
+```
+
 ## API keys and credits
 
 Create, list, pause, resume, revoke and delete API keys. The `token` of a new key is shown only once, so store it right away:

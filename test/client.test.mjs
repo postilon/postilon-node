@@ -363,6 +363,15 @@ describe("contact export", () => {
   });
 });
 
+describe("email events", () => {
+  it("lists them from a cursor", async () => {
+    const page = { object: "list", data: [], has_more: false, next_cursor: "cur_1" };
+    const calls = mockFetch(() => json(200, page));
+    assert.deepEqual(await new Postilon(KEY).emails.listEvents({ after: "cur_1", type: "email.delivered,email.bounced", limit: 1000 }), page);
+    assert.equal(calls[0].url, "https://api.postilon.com/v1/emails/events?after=cur_1&type=email.delivered%2Cemail.bounced&limit=1000");
+  });
+});
+
 describe("email export", () => {
   it("downloads the CSV as text", async () => {
     const csvText = "id,from,to,subject,status,stream,transport,dkim_signed,credits_used,created_at\nmsg_1,a@acme.com,b@example.com,Hi,delivered,transactional,rest_api,true,1,2026-12-20T09:00:00Z\n";

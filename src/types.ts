@@ -254,6 +254,28 @@ export interface EmailFilters {
 
 export interface ListEmailsParams extends ListParams, EmailFilters {}
 
+export interface ListEmailEventsParams {
+  /** The `next_cursor` of the page before; leave it out to start with the oldest event. */
+  after?: string;
+  /** Only these types, separated by commas, such as `email.delivered,email.bounced`; every type without it. */
+  type?: string;
+  /** Only events that happened at this time (RFC 3339) or later. */
+  since?: string;
+  /** Default 100, at most 1000. */
+  limit?: number;
+}
+
+/** A page of email events, oldest first. */
+export interface EmailEventPage {
+  object: "list";
+  /** The same objects as a webhook gets, but `data.status` is the email's status now. */
+  data: EmailWebhookEvent[];
+  /** Whether more events are ready. */
+  has_more: boolean;
+  /** Keep it and pass it as `after` next time, also when `has_more` is false. Null when no event was found yet. */
+  next_cursor: string | null;
+}
+
 /** An email or template to check; placeholders may stay in. */
 export interface CheckEmailParams {
   /** Also checks the sender: its domain is verified, and it is not a no-reply address. */

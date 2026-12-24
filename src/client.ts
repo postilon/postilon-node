@@ -70,6 +70,8 @@ import type {
   ListAutomationsParams,
   ListBroadcastRecipientsParams,
   ListContactsParams,
+  EmailEventPage,
+  ListEmailEventsParams,
   ListEmailsParams,
   ListInboundParams,
   ListFormSubmissionsParams,
@@ -283,6 +285,14 @@ export class Emails {
   /** `GET /v1/emails`, newest first. */
   list(params: ListEmailsParams = {}): Promise<List<Email>> {
     return this.request("GET", "/v1/emails", { query: { ...params } });
+  }
+
+  /**
+   * `GET /v1/emails/events`: the events of all emails, oldest first, for copying them into a warehouse. Each call goes
+   * on from the last one's `next_cursor`. An event is listed about a minute after it was recorded.
+   */
+  listEvents(params: ListEmailEventsParams = {}): Promise<EmailEventPage> {
+    return this.request("GET", "/v1/emails/events", { query: { ...params } });
   }
 
   /**
