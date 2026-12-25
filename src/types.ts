@@ -233,6 +233,8 @@ export interface EmailFilters {
   status?: EmailStatus;
   /** Searches the subject, ID, sender and recipients. */
   q?: string;
+  /** Only emails to this address: the first one in `to`, with or without a name. */
+  recipient?: string;
   source?: "api" | "smtp";
   /** Only emails sent in this stream. */
   stream?: string;
@@ -516,6 +518,8 @@ export interface Domain {
    * theirs in DNS and `domains.verify` finds them. On a single domain that is not verified yet.
    */
   verified_elsewhere?: boolean;
+  /** Since when DNS has not had the DKIM record of this verified domain. Absent while the record is there. */
+  dkim_missing_since?: string;
   verified_at?: string;
   created_at: string;
 }
@@ -1055,6 +1059,8 @@ export interface Webhook {
   signing_secret: string;
   /** `"*"` gets every type, including those added later. */
   subscribed_events: Array<WebhookEventType | "*">;
+  /** The streams whose email events it gets; empty for every stream. */
+  streams: string[];
   is_active: boolean;
   /** Events are collected for a few seconds and sent as an array of up to 100 in one request. */
   batch: boolean;
@@ -1075,6 +1081,8 @@ export interface CreateWebhookParams {
   description?: string;
   /** Leave out to receive every type there is now; `["*"]` also gets those added later. */
   subscribed_events?: Array<WebhookEventType | "*">;
+  /** Get the events of email in these streams only. Leave out for every stream; events about anything else are not affected. */
+  streams?: string[];
   /** `true` collects events for up to 5 seconds and posts an array of up to 100 events in one request. */
   batch?: boolean;
   /** Up to 10 headers for every request to the endpoint, such as `{ "DD-API-KEY": "…" }`. Kept encrypted. */
@@ -1085,6 +1093,8 @@ export interface UpdateWebhookParams {
   url?: string;
   description?: string;
   subscribed_events?: Array<WebhookEventType | "*">;
+  /** An empty list is every stream. */
+  streams?: string[];
   is_active?: boolean;
   /** Whether the endpoint gets events in batches. Requests from then on have the new form. */
   batch?: boolean;
@@ -1900,15 +1910,27 @@ export type SegmentConditions =
       /**
        * `contact.email`, `contact.first_name`, `contact.last_name`, `contact.language`, `contact.unsubscribed`,
        * `contact.created_at`, `contact.last_opened_at`, `contact.last_clicked_at`, `contact.properties.<key>`, `topic.<topic_id>` (`true` when
-       * the contact receives it) or `segment.<segment_id>` (`true` when the contact is in that segment, one filled by hand).
+       * the contact receives it), `segment.<segment_id>` (`true` when the contact is in that segment, one filled by hand)
+       * or `broadcast.<broadcast_id>`.
        */
       field: string;
       /**
        * `within_days` and `older_than_days` are for `contact.created_at`; `within_days`, `not_within_days` (never
-       * counts too), `exists` and `is_empty` for `contact.last_opened_at` and `contact.last_clicked_at`.
+       * counts too), `exists` and `is_empty` for `contact.last_opened_at` and `contact.last_clicked_at`. A
+       * `broadcast.<broadcast_id>` takes only `received`, `opened`, `not_opened`, `clicked` and `not_clicked`; the two
+       * with `not` are contacts who did receive it.
        */
-      operator: ConditionOperator | "within_days" | "older_than_days" | "not_within_days";
-      /** Of the field's type; a number of days for the fields about time. Not for `exists` and `is_empty`. */
+      operator:
+        | ConditionOperator
+        | "within_days"
+        | "older_than_days"
+        | "not_within_days"
+        | "received"
+        | "opened"
+        | "not_opened"
+        | "clicked"
+        | "not_clicked";
+      /** Of the field's type; a number of days for the fields about time. Not for `exists`, `is_empty` and a broadcast's operators. */
       value?: string | number | boolean;
     }
   | { type: "and" | "or"; rules: SegmentConditions[] };
@@ -2183,6 +2205,20 @@ export interface Broadcast {
   updated_at: string;
   /** On `broadcasts.get` once sent. */
   stats?: BroadcastStats;
+  /** `null` unless the workspace requires approval of broadcasts, or the broadcast got it. */
+  approval: BroadcastApproval | null;
+}
+
+/** Whether another Owner or Admin approved the broadcast in the dashboard; a change of it starts over. */
+export interface BroadcastApproval {
+  /** `needed` until a member asks for it. The broadcast can be sent once it is `approved`. */
+  status: "needed" | "requested" | "approved";
+  /** The email address of who asked for it; empty until then. */
+  requested_by: string;
+  requested_at: string | null;
+  /** The email address of who approved it; empty until then. */
+  approved_by: string;
+  approved_at: string | null;
 }
 
 /** A broadcast's emails by outcome. */

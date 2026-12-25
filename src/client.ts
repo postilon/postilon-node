@@ -985,6 +985,11 @@ export class Broadcasts {
   listRecipients(broadcastId: string, params: ListBroadcastRecipientsParams = {}): Promise<List<BroadcastRecipient>> {
     return this.request("GET", `/v1/broadcasts/${id(broadcastId)}/recipients`, { query: { ...params } });
   }
+
+  /** `GET /v1/broadcasts/{id}/recipients/export.csv`: every email of the broadcast as CSV text, with when it was delivered, opened and clicked. */
+  exportRecipientsCsv(broadcastId: string): Promise<string> {
+    return this.request("GET", `/v1/broadcasts/${id(broadcastId)}/recipients/export.csv`, { as: "text" });
+  }
 }
 
 /** Marketing email sent when something happens to a contact (https://postilon.com/docs/automations). */

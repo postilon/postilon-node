@@ -391,6 +391,8 @@ describe("email export", () => {
 
     await new Postilon(KEY).emails.exportCsv({ status: "bounced", days: 30, tag: "category:receipt", template_id: "tmpl_1" });
     assert.equal(calls[1].url, "https://api.postilon.com/v1/emails/export.csv?status=bounced&days=30&tag=category%3Areceipt&template_id=tmpl_1");
+    await new Postilon(KEY).broadcasts.exportRecipientsCsv("bc_1");
+    assert.equal(calls[2].url, "https://api.postilon.com/v1/broadcasts/bc_1/recipients/export.csv");
   });
 });
 
