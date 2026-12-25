@@ -384,6 +384,11 @@ export interface CheckedLink {
   status_code: number;
 }
 
+export interface ResendEmailParams {
+  /** Whom to send it to instead of the people it went to, without a cc or bcc. */
+  to?: string | string[];
+}
+
 /** Reschedules a `scheduled` email. */
 export interface UpdateEmailParams {
   /** A time in the future: RFC 3339 such as `2026-11-02T09:00:00Z`, or a phrase such as `in 2 hours`. */
@@ -602,7 +607,20 @@ export interface DomainVerification {
     /** Present while inbound is on. */
     inbound_mx_found_in_dns?: boolean;
     mode: "verified" | "pending_dns_propagation";
+    /** While not verified: the mistakes seen in records that DNS has. A record that DNS does not have at all is not listed. */
+    problems?: DnsProblem[];
   };
+}
+
+export interface DnsProblem {
+  record: "dkim" | "return_path" | "dmarc";
+  /**
+   * `name_doubled` (the domain is in the name twice), `wrong_name` (the subdomain is missing from the name),
+   * `wrong_value`, `value_cut`, `value_quoted` (quote marks in the value) or `not_a_cname` (an A record, or a proxy).
+   */
+  code: "name_doubled" | "wrong_name" | "wrong_value" | "value_cut" | "value_quoted" | "not_a_cname";
+  /** What is wrong and how to correct it. */
+  message: string;
 }
 
 // Templates
@@ -785,6 +803,31 @@ export interface Suppression {
   created_at: string;
 }
 
+export interface ImportSuppressionsParams {
+  /**
+   * The CSV: its text, bytes or a `Blob`. Up to 20 MB. Of its columns, `email` is needed, and `reason`
+   * and `stream` are read; a file with only addresses, one on each line, needs no header row.
+   */
+  file: string | Uint8Array | Blob;
+  /** Defaults to `suppressions.csv`. */
+  filename?: string;
+  /** For rows without a reason Postilon knows. Defaults to `manual`. */
+  reason?: Suppression["reason"];
+  /** For rows without a stream. Without it they are suppressed in every stream. */
+  stream?: string;
+}
+
+export interface SuppressionImport {
+  /** Rows in the file, without the header. */
+  rows: number;
+  /** Suppressions added. */
+  added: number;
+  /** Rows already on the list, or repeated in the file. */
+  existing: number;
+  /** Rows without a valid address. */
+  invalid: number;
+}
+
 export interface CreateSuppressionParams {
   email_address: string;
   /** Defaults to `manual`. */
@@ -890,6 +933,11 @@ export interface ForwardInboundParams {
   to: string | string[];
   /** An address on a verified domain. By default the address that received the email, under its sender's name. */
   from?: string;
+}
+
+export interface ListSuppressionsParams extends ListParams {
+  /** Only addresses that contain this text. */
+  q?: string;
 }
 
 export interface ListInboundParams extends ListParams {
@@ -1012,6 +1060,8 @@ export interface Webhook {
   batch: boolean;
   /** The names of the headers you add to its requests, sorted. Their values are not shown again. */
   header_names: string[];
+  /** Until when requests are signed with the old secret too, after `webhooks.rotateSecret`; absent otherwise. */
+  old_secret_expires_at?: string;
   /** When the endpoint's current run of failed deliveries began; absent after a `2xx`. Postilon turns it off after three days. */
   failing_since?: string;
   /** Why Postilon turned the endpoint off; absent while it is on or when a member turned it off. */
@@ -1059,8 +1109,15 @@ export interface WebhookDelivery {
   created_at: string;
 }
 
+export interface RotateWebhookSecretParams {
+  /** How long the old secret signs too, in hours from 0 to 24; 24 by default. */
+  keep_old_hours?: number;
+}
+
 export interface ListWebhookDeliveriesParams extends ListParams {
   webhook_id?: string;
+  /** Only deliveries with this status. */
+  status?: WebhookDelivery["status"];
 }
 
 /** The JSON body Postilon posts to a webhook endpoint; one with `batch` gets an array of them. Narrow on `type`. */

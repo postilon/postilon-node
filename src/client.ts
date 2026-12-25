@@ -54,6 +54,7 @@ import type {
   EmailFilters,
   FileObject,
   ImportContactsParams,
+  ImportSuppressionsParams,
   CreateForwardingRuleParams,
   ForwardingRule,
   ForwardInboundParams,
@@ -75,6 +76,7 @@ import type {
   ListEmailEventsParams,
   ListEmailsParams,
   ListInboundParams,
+  ListSuppressionsParams,
   ListFormSubmissionsParams,
   ListParams,
   ListTemplatesParams,
@@ -105,6 +107,7 @@ import type {
   SetTrackingDomainParams,
   Stream,
   Suppression,
+  SuppressionImport,
   EditorSession,
   Template,
   TemplateVersion,
@@ -137,6 +140,8 @@ import type {
   UpdateFormParams,
   UpdateTopicParams,
   UpdateWebhookParams,
+  ResendEmailParams,
+  RotateWebhookSecretParams,
   UploadFileParams,
   Webhook,
   WebhookDelivery,
@@ -309,6 +314,15 @@ export class Emails {
   /** `POST /v1/emails/{id}/cancel`: a queued or scheduled email; fails with `409 cannot_cancel` once delivery started. */
   cancel(emailId: string): Promise<Omit<Email, "source">> {
     return this.request("POST", `/v1/emails/${id(emailId)}/cancel`);
+  }
+
+  /**
+   * `POST /v1/emails/{id}/resend`: sends an email again, as a new email with the same content, to the same people or to
+   * those in `to`. For email sent through the API or SMTP whose content is still stored; fails with `409 cannot_resend`
+   * while it waits to be sent. `idempotencyKey` is sent as the `Idempotency-Key` header.
+   */
+  resend(emailId: string, params: ResendEmailParams = {}, options: SendEmailOptions = {}): Promise<SendEmailResponse> {
+    return this.request("POST", `/v1/emails/${id(emailId)}/resend`, { body: params, idempotencyKey: options.idempotencyKey });
   }
 
   /** `POST /v1/emails/check`: looks for problems in an email without sending it, and opens its links. At most 20 a minute. */
@@ -495,13 +509,31 @@ export class Files {
 export class Suppressions {
   constructor(private readonly request: RequestFn) {}
 
-  list(params: ListParams = {}): Promise<List<Suppression>> {
+  list(params: ListSuppressionsParams = {}): Promise<List<Suppression>> {
     return this.request("GET", "/v1/suppressions", { query: { ...params } });
   }
 
   /** `reason` defaults to `manual`; without `stream` the address is suppressed in every stream. */
   create(params: CreateSuppressionParams): Promise<Suppression> {
     return this.request("POST", "/v1/suppressions", { body: params });
+  }
+
+  /**
+   * `POST /v1/suppressions/import`: adds the addresses of a CSV, all or nothing. Those already on the
+   * list stay as they are, and no `suppression.added` events are sent.
+   */
+  import(params: ImportSuppressionsParams): Promise<SuppressionImport> {
+    const { file, filename = "suppressions.csv", reason, stream } = params;
+    const form = new FormData();
+    form.append("file", file instanceof Blob ? file : new Blob([file], { type: "text/csv" }), filename);
+    if (reason) form.append("reason", reason);
+    if (stream) form.append("stream", stream);
+    return this.request("POST", "/v1/suppressions/import", { body: form });
+  }
+
+  /** `GET /v1/suppressions/export.csv`: every suppression as CSV text, oldest first, with the columns an import reads. */
+  exportCsv(): Promise<string> {
+    return this.request("GET", "/v1/suppressions/export.csv", { as: "text" });
   }
 
   /** Removes a suppression (`sup_…`), so the address can be sent to again. */
@@ -534,6 +566,14 @@ export class Webhooks {
     return this.request("DELETE", `/v1/webhooks/${id(webhookId)}`);
   }
 
+  /**
+   * Gives the endpoint a new `signing_secret`. The old one signs too for `keep_old_hours`, so you can
+   * put the new one in place without refusing a request.
+   */
+  rotateSecret(webhookId: string, params: RotateWebhookSecretParams = {}): Promise<Webhook> {
+    return this.request("POST", `/v1/webhooks/${id(webhookId)}/rotate-secret`, { body: params });
+  }
+
   /** Sends a `webhook.test` event to the endpoint. */
   test(webhookId: string): Promise<WebhookDelivery> {
     return this.request("POST", `/v1/webhooks/${id(webhookId)}/test`);
@@ -547,6 +587,14 @@ export class Webhooks {
   /** Recent deliveries, optionally of one endpoint (`webhook_id`). */
   listDeliveries(params: ListWebhookDeliveriesParams = {}): Promise<List<WebhookDelivery>> {
     return this.request("GET", "/v1/webhooks/deliveries", { query: { ...params } });
+  }
+
+  /**
+   * Queues the endpoint's failed deliveries again, the oldest first and at most 10,000 in one call.
+   * Test events stay failed.
+   */
+  replayFailed(webhookId: string): Promise<{ queued: number }> {
+    return this.request("POST", `/v1/webhooks/${id(webhookId)}/replay-failed`);
   }
 
   /** Sends a delivery again, as a new delivery. */
